@@ -22,6 +22,7 @@ import {
 import { havenToRoom } from "@/lib/haven-adapter";
 import { mergeContext, nextContext } from "@/lib/messenger-context";
 import { loadContext, saveContext, armFollowUp } from "@/backend/utils/messengerContext";
+import { recordMessengerInquiry } from "@/backend/controller/guestInquiryController";
 
 // Facebook Messenger webhook for the D'Lux Homes page.
 // A guest sends their booking ID (e.g. "DL-BK1762050261") and the bot replies with
@@ -110,8 +111,11 @@ async function handleMessage(senderId: string, text: string): Promise<void> {
   }
   // Rates and availability used to be left entirely to the page inbox. The bot
   // answers those now; anything it cannot read is still left alone rather than
-  // guessed at, so staff keep the general conversation.
-  if (intent.kind === "none") return;
+  // guessed at, so staff keep the general conversation — and are alerted to it.
+  if (intent.kind === "none") {
+    await recordMessengerInquiry(senderId, text);
+    return;
+  }
 
   const pax = "pax" in intent && intent.pax ? intent.pax : DEFAULT_PAX;
   if (pax > CAPACITY) {

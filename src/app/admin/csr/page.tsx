@@ -14,9 +14,11 @@ import { useGetHavensQuery } from "@/redux/api/roomApi";
 import { useGetBookingPaymentsQuery, useUpdateBookingPaymentMutation } from "@/redux/api/bookingPaymentsApi";
 import { useGetActivityLogsQuery } from "@/redux/api/activityLogApi";
 import { useGetCleaningTasksQuery } from "@/redux/api/cleanersApi";
-import { useGetNotificationsQuery } from "@/redux/api/notificationsApi";
+import { useGetNotificationsQuery, useUpdateNotificationsMutation, useGetGuestInquiriesQuery } from "@/redux/api/notificationsApi";
 import { useGetStaffThreadsQuery } from "@/redux/api/messagesApi";
 import OfficeStaffInbox from "@/components/admin/messages/OfficeStaffInbox";
+import GuestInquiriesPanel from "@/components/admin/GuestInquiriesPanel";
+import RealtimeAlerts, { GUEST_INQUIRY_TYPE } from "@/components/admin/RealtimeAlerts";
 import PromotionModal, { type PromotionFormState } from "@/components/admin/PromotionModal";
 import {
   getDeposits, getDeliverables, getDiscounts,
@@ -34,7 +36,7 @@ import {
   Clock, Sun, Users, ChevronDown, CreditCard, Package, Wrench,
   BarChart2, MapPin, Plus, FileText, AlertCircle,
   Mail, Phone, Shield, PhilippinePeso, CheckCircle2, Trash2,
-  Pencil, ImageIcon, Sparkles,
+  Pencil, ImageIcon, Sparkles, MessageCircleQuestion,
 } from "lucide-react";
 import { useSignedInStaff } from "@/components/admin/useSignedInStaff";
 
@@ -51,6 +53,7 @@ const navItems = [
   { icon: CalendarDays,    label: "Bookings" },
   { icon: CreditCard,      label: "Payments" },
   { icon: Package,         label: "Operations" },
+  { icon: MessageCircleQuestion, label: "Guest Inquiries" },
   { icon: MessageSquare,   label: "Messages" },
   { icon: BarChart2,       label: "Activity" },
 ];
@@ -489,15 +492,19 @@ export default function CSRDashboard() {
   };
 
   // Notifications + Messages (live, session-scoped)
-  const { data: notifRes } = useGetNotificationsQuery({});
-  const notifications = toRows(notifRes).map((n, i) => ({
-    id: (n.notification_id as string) ?? i,
-    title: String(n.title || "Notification"),
-    desc: String(n.message || ""),
-    time: n.created_at ? new Date(String(n.created_at)).toLocaleString() : "",
-    read: Boolean(n.is_read),
-    type: String(n.notification_type || "booking"),
-  }));
+  const { data: notifList = [] } = useGetNotificationsQuery({});
+  const [markNotificationsRead] = useUpdateNotificationsMutation();
+  const notifications = notifList.map((n) => {
+    const raw = (n.rawType ?? "").toLowerCase();
+    const type = raw.includes("inquiry") ? "inquiry"
+      : raw.includes("payment") ? "payment"
+      : raw.includes("clean") ? "cleaning"
+      : raw.includes("report") || raw.includes("issue") ? "issue"
+      : "booking";
+    return { id: n.id, title: n.title || "Notification", desc: n.description || "", time: n.timestamp || "", read: n.read, type };
+  });
+  const { data: openInquiries = [] } = useGetGuestInquiriesQuery("open");
+  const newInquiries = openInquiries.filter((q) => q.status === "new").length;
   const csrUserId = (session?.user as { id?: string } | undefined)?.id;
   // Cleaner ↔ office chat threads (shared by every Owner/CSR). Polled so the
   // unread count on the dashboard keeps up without opening Messages.
@@ -522,6 +529,7 @@ export default function CSRDashboard() {
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "#ffffff", zoom: "1.1" }}>
+      <RealtimeAlerts onOpen={(n) => setActiveNav(n.type === GUEST_INQUIRY_TYPE ? "Guest Inquiries" : "Notifications")} />
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500&display=swap');`}</style>
       {sidebarOpen && (
         <div className="fixed inset-0 bg-black/50 z-40 lg:hidden" onClick={() => setSidebarOpen(false)} />
@@ -561,7 +569,9 @@ export default function CSRDashboard() {
               >
                 <Icon className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={isActive ? 2 : 1.5} style={{ color: isActive ? "#5cc08c" : "rgba(250,247,241,0.45)" }} />
                 {item.label}
-                {isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#5cc08c" }} />}
+                {item.label === "Guest Inquiries" && newInquiries > 0 ? (
+                  <span className="ml-auto" style={{ minWidth: 20, height: 20, padding: "0 6px", borderRadius: 10, background: "#ea580c", color: "#fff", fontSize: 11, fontWeight: 700, display: "grid", placeItems: "center" }}>{newInquiries}</span>
+                ) : isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#5cc08c" }} />}
               </button>
             );
           })}
@@ -653,7 +663,6 @@ export default function CSRDashboard() {
           {activeNav === "Overview" && (() => {
             const paymentsToVerify = payments.filter((p) => p.status === "pending").length;
             const unreadMessages = unreadStaffMessages;
-            const openRequests = notifications.filter((n) => !n.read).length;
             const cleaningInProgress = cleanerAssignments.filter((t) => t.status === "in-progress").length;
             const kpis = [
               { label: "Check-ins today",   value: stats.todayCheckIns,  icon: UserCheck },
@@ -661,7 +670,7 @@ export default function CSRDashboard() {
               { label: "Pending approval",  value: stats.pending,        icon: Clock },
               { label: "Active guests",     value: stats.activeGuests,   icon: Users },
               { label: "Payments to verify", value: paymentsToVerify,    icon: CreditCard },
-              { label: "Open requests",     value: openRequests,         icon: AlertCircle },
+              { label: "New guest inquiries", value: newInquiries,       icon: MessageCircleQuestion },
             ];
             const snapshot = [
               { label: "Awaiting approval",    value: stats.pending,      dot: "#d4a96a" },
@@ -680,6 +689,17 @@ export default function CSRDashboard() {
             const btnDanger: React.CSSProperties = { padding: "7px 14px", background: "transparent", color: "#9a4a3a", border: "1px solid #e0b8ad", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" };
             return (
               <div>
+                {newInquiries > 0 && (
+                  <button type="button" onClick={() => setActiveNav("Guest Inquiries")}
+                    className="w-full flex items-center text-left mb-6"
+                    style={{ gap: 12, padding: "14px 18px", background: "#fff7ed", border: "1px solid #fdba74", cursor: "pointer", fontFamily: "inherit" }}>
+                    <MessageCircleQuestion className="w-5 h-5 flex-shrink-0" style={{ color: "#ea580c" }} />
+                    <span style={{ flex: 1, fontSize: 14, color: "#7c2d12" }}>
+                      <strong>{newInquiries} guest {newInquiries === 1 ? "inquiry is" : "inquiries are"} waiting</strong> for a reply.
+                    </span>
+                    <span style={{ fontSize: 13, fontWeight: 600, color: "#c2410c", whiteSpace: "nowrap" }}>Open inquiries →</span>
+                  </button>
+                )}
                 {/* KPI grid — 6 cells */}
                 <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 mb-6" style={{ gap: 1, background: "#ece5d4", border: "1px solid #ece5d4" }}>
                   {kpis.map((k) => {
@@ -1285,6 +1305,14 @@ export default function CSRDashboard() {
           </>)}
           </>)}
 
+          {/* ── Guest Inquiries — questions and problems from guests ── */}
+          {activeNav === "Guest Inquiries" && (
+            <div className="max-w-3xl">
+              <PanelHead title="Guest Inquiries" sub={`Questions and problems from guests (website chat + Messenger) · ${newInquiries} new`} />
+              <GuestInquiriesPanel />
+            </div>
+          )}
+
           {/* ── Messages — chat with cleaners ── */}
           {activeNav === "Messages" && (
             <div>
@@ -1339,11 +1367,16 @@ export default function CSRDashboard() {
                   payment:  { icon: CreditCard,   color: "#059669", bg: "#d1fae5" },
                   cleaning: { icon: Wrench,        color: "#0d9488", bg: "#ccfbf1" },
                   issue:    { icon: AlertCircle,   color: "#ea580c", bg: "#ffedd5" },
+                  inquiry:  { icon: MessageCircleQuestion, color: "#B07848", bg: "#F7F0E3" },
                 };
                 const ic = iconMap[n.type] || iconMap.booking;
                 const Icon = ic.icon;
                 return (
                   <div key={n.id} className="flex items-start gap-4 p-4 rounded-2xl border cursor-pointer transition-colors"
+                    onClick={() => {
+                      if (!n.read) markNotificationsRead({ notificationIds: [n.id], markAs: "read" }).catch(() => {});
+                      if (n.type === "inquiry") setActiveNav("Guest Inquiries");
+                    }}
                     style={{ backgroundColor: !n.read ? "#FDF8F3" : "#ffffff", borderColor: !n.read ? "#D4BFA0" : "#E0CEB8" }}
                     onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
                     onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = !n.read ? "#FDF8F3" : "#ffffff"}>

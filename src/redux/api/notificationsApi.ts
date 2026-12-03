@@ -25,7 +25,7 @@ export const notificationsApi = createApi({
     baseUrl: "/api",
     credentials: 'include', // Include cookies for NextAuth session
   }),
-  tagTypes: ['Notification'],
+  tagTypes: ['Notification', 'GuestInquiry'],
   endpoints: (builder) => ({
     // Get notifications for current user
     getNotifications: builder.query<Notification[], { unreadOnly?: boolean; limit?: number; offset?: number }>({
@@ -103,13 +103,43 @@ export const notificationsApi = createApi({
         return response.data?.length || 0;
       },
       providesTags: ['Notification']
+    }),
+
+    getGuestInquiries: builder.query<GuestInquiry[], 'open' | 'resolved' | 'all'>({
+      query: (status) => ({ url: "/admin/guest-inquiries", params: { status } }),
+      transformResponse: (response: { success: boolean; data: GuestInquiry[] }) => response.data || [],
+      providesTags: ['GuestInquiry']
+    }),
+
+    updateGuestInquiry: builder.mutation<{ success: boolean; data: GuestInquiry }, { id: string; status: GuestInquiry['status'] }>({
+      query: ({ id, status }) => ({ url: `/admin/guest-inquiries/${id}`, method: "PATCH", body: { status } }),
+      invalidatesTags: ['GuestInquiry']
     })
   })
 });
+
+export interface GuestInquiry {
+  id: string;
+  source: 'website' | 'messenger';
+  kind: 'question' | 'problem';
+  guest_name: string | null;
+  guest_email: string | null;
+  guest_phone: string | null;
+  booking_ref: string | null;
+  message: string;
+  status: 'new' | 'in-progress' | 'resolved';
+  handled_by: string | null;
+  handled_by_name: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
 
 export const {
   useGetNotificationsQuery,
   useUpdateNotificationsMutation,
   useMarkAllAsReadMutation,
-  useGetUnreadCountQuery
+  useGetUnreadCountQuery,
+  useGetGuestInquiriesQuery,
+  useUpdateGuestInquiryMutation
 } = notificationsApi;

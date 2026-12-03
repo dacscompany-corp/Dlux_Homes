@@ -24,6 +24,8 @@ import { MIN_PASSWORD_LENGTH as MIN_STAFF_PASSWORD_LENGTH } from "@/lib/staff-ac
 import { useGetReportsQuery, useSubmitReportMutation, useUpdateReportAssignmentMutation, useUpdateReportStatusMutation } from "@/redux/api/reportApi";
 import OfficeStaffInbox from "@/components/admin/messages/OfficeStaffInbox";
 import NotificationBell, { bookingRefFrom, sameBookingRef } from "@/components/admin/NotificationBell";
+import GuestInquiriesPanel from "@/components/admin/GuestInquiriesPanel";
+import RealtimeAlerts, { GUEST_INQUIRY_TYPE } from "@/components/admin/RealtimeAlerts";
 import { fmtWindow, fmtSpan } from "@/lib/stay-window";
 import { BUNDLE_TIER1_LABEL, BUNDLE_TIER2_LABEL, BUNDLE_TIER3_LABEL, BUNDLE_TIER4_LABEL, securityDepositFor, DEPOSIT_DEFAULT } from "@/lib/pricing";
 import PromotionModal, { type PromotionFormState } from "@/components/admin/PromotionModal";
@@ -159,7 +161,7 @@ export default function OwnerDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("Overview");
   const [propertyTab, setPropertyTab] = useState<"havens"|"maintenance"|"cleaning">("havens");
-  const [commTab, setCommTab]         = useState<"reviews"|"messages"|"guest">("reviews");
+  const [commTab, setCommTab]         = useState<"inquiries"|"reviews"|"messages"|"guest">("inquiries");
   const [systemTab, setSystemTab]     = useState<"settings"|"logs">("settings");
   const [overviewTab, setOverviewTab] = useState<"dashboard"|"analytics">("dashboard");
   const [bookingsTab, setBookingsTab] = useState<"list"|"calendar"|"blocked">("list");
@@ -1154,6 +1156,9 @@ export default function OwnerDashboard() {
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "#ffffff", zoom: "1.1" }}>
+      <RealtimeAlerts onOpen={(n) => {
+        if (n.type === GUEST_INQUIRY_TYPE) { setActiveNav("Communication"); setCommTab("inquiries"); setSidebarOpen(false); }
+      }} />
       <style>{`@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist+Mono:wght@400;500&display=swap');`}</style>
 
       {/* The 4-page guest record is built server-side and takes seconds. The
@@ -1285,7 +1290,9 @@ export default function OwnerDashboard() {
             <NotificationBell onOpen={(n) => {
               const kind = (n.rawType ?? "").toLowerCase();
               const ref = bookingRefFrom(n);
-              if (kind.includes("payment") || kind.includes("booking")) {
+              if (kind.includes("inquiry")) {
+                setActiveNav("Communication"); setCommTab("inquiries");
+              } else if (kind.includes("payment") || kind.includes("booking")) {
                 setActiveNav("Bookings");
                 setBookingsTab("list");
                 const booking = ref ? allAdminBookings.find((b) => sameBookingRef(b.displayId, ref)) : undefined;
@@ -2499,7 +2506,8 @@ export default function OwnerDashboard() {
 
           {/* ── Communication ── */}
           {activeNav === "Communication" && (<>
-            {tabBar([{ id: "guest", label: "Guest Assistance", icon: Headphones }, { id: "reviews", label: "Reviews & Feedback", icon: Star }, { id: "messages", label: "Internal Messages", icon: MessageSquare }], commTab, (id) => setCommTab(id as "reviews" | "messages" | "guest"))}
+            {tabBar([{ id: "inquiries", label: "Guest Inquiries", icon: MessageSquare }, { id: "guest", label: "Guest Assistance", icon: Headphones }, { id: "reviews", label: "Reviews & Feedback", icon: Star }, { id: "messages", label: "Internal Messages", icon: MessageSquare }], commTab, (id) => setCommTab(id as typeof commTab))}
+            {commTab === "inquiries" && <div className="max-w-3xl"><GuestInquiriesPanel /></div>}
             {commTab === "guest" && <GuestAssistanceSection />}
 
             {commTab === "reviews" && (reviews.length === 0 ? <Empty label="No guest reviews yet." /> : (

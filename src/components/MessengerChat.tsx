@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from "react";
 
 // Direct link to the D'Lux Homes Facebook page Messenger thread.
@@ -48,10 +49,19 @@ function sideAfterDrag(from: Side, dx: number, tabCenterX: number): Side {
 
 // The card opens level with the tab, then slides up or down only as far as it
 // must to stay fully on screen.
-function panelTop(tabTop: number): number {
-  const max = Math.max(EDGE_GAP, window.innerHeight - PANEL_HEIGHT - EDGE_GAP);
+function panelTop(tabTop: number, height: number): number {
+  const max = Math.max(EDGE_GAP, window.innerHeight - height - EDGE_GAP);
   return Math.min(Math.max(tabTop, EDGE_GAP), max);
 }
+
+type View = "menu" | "question" | "problem" | "sent";
+const EMPTY_FORM = { name: "", email: "", phone: "", booking_ref: "", message: "", website: "" };
+
+const inputStyle: React.CSSProperties = {
+  width: "100%", boxSizing: "border-box", padding: "10px 12px", borderRadius: 10,
+  border: "1px solid #E4DAC7", background: "#fff", color: "#1F160E", font: "inherit", fontSize: 13.5,
+};
+const labelStyle: React.CSSProperties = { display: "block", fontSize: 12, fontWeight: 600, color: "#5C4B36", marginBottom: 4 };
 
 function IcoMessenger({ size = 22, inverted = false }: { size?: number; inverted?: boolean }) {
   return (
@@ -85,6 +95,55 @@ export default function MessengerChat() {
   const dragMoved = useRef(false);
   const tabRef = useRef<HTMLButtonElement | null>(null);
   const dragStart = useRef({ x: 0, y: 0, top: 0 });
+  const [view, setView] = useState<View>("menu");
+  const [form, setForm] = useState(EMPTY_FORM);
+  const [sending, setSending] = useState(false);
+  const [formError, setFormError] = useState("");
+
+  // A signed-in guest shouldn't have to retype who they are.
+  const { data: session } = useSession();
+  const openForm = (k: "question" | "problem") => {
+    setFormError("");
+    setForm((f) => ({
+      ...f,
+      name: f.name || session?.user?.name || "",
+      email: f.email || session?.user?.email || "",
+    }));
+    setView(k);
+  };
+
+  const closePanel = () => {
+    setOpen(false);
+    if (view === "sent") { setView("menu"); setForm(EMPTY_FORM); }
+  };
+
+  const submitInquiry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError("");
+    if (!form.email.trim() && !form.phone.trim()) {
+      setFormError("Please leave an email or phone number so we can get back to you.");
+      return;
+    }
+    setSending(true);
+    try {
+      const res = await fetch("/api/guest-inquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...form, kind: view === "problem" ? "problem" : "question" }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        setFormError(data.error || "Could not send your message. Please try again.");
+        return;
+      }
+      setView("sent");
+      setForm(EMPTY_FORM);
+    } catch {
+      setFormError("Could not send your message. Check your connection and try again.");
+    } finally {
+      setSending(false);
+    }
+  };
 
   // Restore the last spot the user dropped the tab, clamped in case the
   // viewport is now smaller (e.g. rotated phone, resized window). Falls back to
@@ -112,7 +171,8 @@ export default function MessengerChat() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  // Escape closes the card, like any other dismissible overlay.
+  // Escape closes the card, like any other dismissible overlay. A half-typed
+  // message is kept so reopening the card doesn't lose it.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
@@ -171,6 +231,7 @@ export default function MessengerChat() {
   if (!ready) return null;
 
   const isLeft = pos.side === "left";
+  const isForm = view === "question" || view === "problem";
 
   return (
     <>
@@ -233,7 +294,7 @@ export default function MessengerChat() {
         <>
           {/* Scrim — tapping anywhere outside dismisses, the usual way out. */}
           <div
-            onClick={() => setOpen(false)}
+            onClick={closePanel}
             style={{ position: "fixed", inset: 0, zIndex: 999, background: "rgba(31,22,14,.28)", animation: "dlux-chat-scrim .18s ease" }}
           />
 
@@ -245,12 +306,16 @@ export default function MessengerChat() {
               // Opens on the tab's own edge — a card that always flew to the
               // right would leave the left-hand tab pointing at nothing.
               ...(isLeft ? { left: EDGE_GAP } : { right: EDGE_GAP }),
-              top: panelTop(pos.top),
+              // The form is taller than many phone screens, so it docks to the
+              // bottom edge and scrolls inside itself — keeping Send reachable,
+              // also when the on-screen keyboard shrinks the viewport.
+              ...(isForm ? { bottom: EDGE_GAP } : { top: panelTop(pos.top, PANEL_HEIGHT) }),
               zIndex: 1000,
               width: PANEL_WIDTH,
               maxWidth: `calc(100vw - ${EDGE_GAP * 2}px)`,
+              maxHeight: `calc(100dvh - ${EDGE_GAP * 2}px)`,
+              overflowY: "auto",
               borderRadius: 20,
-              overflow: "hidden",
               background: "#FFFCF4",
               border: "1px solid #E4DAC7",
               boxShadow: "0 20px 54px rgba(31,22,14,.28)",
@@ -268,26 +333,100 @@ export default function MessengerChat() {
                 </div>
               </div>
               <button
-                onClick={() => setOpen(false)}
+                onClick={closePanel}
                 aria-label="Close chat"
                 style={{ width: 34, height: 34, flex: "none", borderRadius: "50%", border: "none", background: "#F4EEE2", display: "grid", placeItems: "center", cursor: "pointer", padding: 0 }}
               >
                 <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="#5C4B36" strokeWidth={2} strokeLinecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
               </button>
             </div>
-            <div style={{ padding: 16 }}>
-              <div style={{ background: "#F4F0E8", color: "#1F160E", borderRadius: 14, padding: "13px 15px", fontSize: 13.5, lineHeight: 1.55 }}>
-                Hi there! Have a question about your stay or booking? Send us a message and we&apos;ll get right back to you.
+            {view === "menu" && (
+              <div style={{ padding: 16 }}>
+                <div style={{ background: "#F4F0E8", color: "#1F160E", borderRadius: 14, padding: "13px 15px", fontSize: 13.5, lineHeight: 1.55 }}>
+                  Hi there! Have a question about your stay or booking, or something isn&apos;t right? Our team is notified right away.
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 14 }}>
+                  {(["question", "problem"] as const).map((k) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => openForm(k)}
+                      style={{ padding: "12px 10px", borderRadius: 13, border: "1px solid #E4DAC7", background: "#fff", color: "#1F160E", font: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}
+                    >
+                      {k === "question" ? "Ask a question" : "Report a problem"}
+                    </button>
+                  ))}
+                </div>
+                <a
+                  href={MESSENGER_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ marginTop: 8, display: "flex", alignItems: "center", justifyContent: "center", gap: 9, padding: "13px 18px", borderRadius: 13, background: "#0A7CFF", color: "#fff", fontSize: 14.5, fontWeight: 600, textDecoration: "none" }}
+                >
+                  <IcoMessenger size={20} inverted /> Chat on Messenger
+                </a>
               </div>
-              <a
-                href={MESSENGER_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 9, padding: "14px 18px", borderRadius: 13, background: "#0A7CFF", color: "#fff", fontSize: 14.5, fontWeight: 600, textDecoration: "none" }}
-              >
-                <IcoMessenger size={20} inverted /> Chat on Messenger
-              </a>
-            </div>
+            )}
+
+            {(view === "question" || view === "problem") && (
+              <form onSubmit={submitInquiry} style={{ padding: 16, display: "grid", gap: 10 }}>
+                <button type="button" onClick={() => setView("menu")} style={{ justifySelf: "start", background: "none", border: 0, padding: 0, color: "#8B7458", font: "inherit", fontSize: 12.5, cursor: "pointer" }}>
+                  ← Back
+                </button>
+                <div style={{ fontSize: 15, fontWeight: 600, color: "#1F160E" }}>
+                  {view === "problem" ? "Report a problem" : "Ask a question"}
+                </div>
+                <div>
+                  <label style={labelStyle} htmlFor="inq-name">Your name</label>
+                  <input id="inq-name" required maxLength={120} autoComplete="name" style={inputStyle}
+                    value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                </div>
+                <div style={{ fontSize: 12, color: "#8B7458", marginBottom: -4 }}>
+                  How should we reply? Leave your email, phone, or both.
+                </div>
+                <div>
+                  <label style={labelStyle} htmlFor="inq-email">Email</label>
+                  <input id="inq-email" type="email" maxLength={255} autoComplete="email" style={inputStyle}
+                    value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+                </div>
+                <div>
+                  <label style={labelStyle} htmlFor="inq-phone">Phone / Viber</label>
+                  <input id="inq-phone" type="tel" maxLength={40} autoComplete="tel" placeholder="e.g. 0917 123 4567" style={inputStyle}
+                    value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                </div>
+                <div>
+                  <label style={labelStyle} htmlFor="inq-booking">Booking ID <span style={{ fontWeight: 400, color: "#8B7458" }}>(optional)</span></label>
+                  <input id="inq-booking" maxLength={40} placeholder="e.g. DL-BK1762050261" style={inputStyle}
+                    value={form.booking_ref} onChange={(e) => setForm({ ...form, booking_ref: e.target.value })} />
+                </div>
+                <div>
+                  <label style={labelStyle} htmlFor="inq-message">{view === "problem" ? "What's wrong?" : "Your question"}</label>
+                  <textarea id="inq-message" required minLength={5} maxLength={2000} rows={4} style={{ ...inputStyle, resize: "vertical" }}
+                    value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
+                </div>
+                {/* Honeypot — hidden from people, filled in by bots. */}
+                <input tabIndex={-1} autoComplete="off" aria-hidden="true" name="website"
+                  style={{ position: "absolute", left: -9999, width: 1, height: 1, opacity: 0 }}
+                  value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+                {formError && <div role="alert" style={{ fontSize: 12.5, color: "#B42318" }}>{formError}</div>}
+                <button type="submit" disabled={sending}
+                  style={{ padding: "13px 18px", borderRadius: 13, border: 0, background: "#1F160E", color: "#FFFCF4", font: "inherit", fontSize: 14.5, fontWeight: 600, cursor: sending ? "wait" : "pointer", opacity: sending ? 0.7 : 1 }}>
+                  {sending ? "Sending…" : "Send to our team"}
+                </button>
+              </form>
+            )}
+
+            {view === "sent" && (
+              <div style={{ padding: 16 }}>
+                <div style={{ background: "#ECFDF3", color: "#05603A", borderRadius: 14, padding: "13px 15px", fontSize: 13.5, lineHeight: 1.55 }}>
+                  Thanks! Our team has been notified and will get back to you shortly by email or phone.
+                </div>
+                <button type="button" onClick={() => setView("menu")}
+                  style={{ marginTop: 12, width: "100%", padding: "12px 18px", borderRadius: 13, border: "1px solid #E4DAC7", background: "#fff", color: "#1F160E", font: "inherit", fontSize: 13.5, fontWeight: 600, cursor: "pointer" }}>
+                  Send another message
+                </button>
+              </div>
+            )}
           </div>
         </>
       )}

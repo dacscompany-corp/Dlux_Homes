@@ -53,8 +53,10 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col" style={{ backgroundColor: "var(--bg)", color: "var(--ink)" }}>
         <SplashScreen />
-        <Providers>{children}</Providers>
-        <MessengerChat />
+        <Providers>
+          {children}
+          <MessengerChat />
+        </Providers>
       </body>
     </html>
   );
