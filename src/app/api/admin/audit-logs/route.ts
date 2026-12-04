@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
-import { requireAdmin } from '@/backend/utils/requireAdmin';
+import { requireOwner } from '@/backend/utils/requireAdmin';
 
 function mapType(activityType: string): string {
   const t = activityType.toUpperCase();
@@ -20,7 +20,7 @@ function mapSeverity(activityType: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { searchParams } = new URL(request.url);

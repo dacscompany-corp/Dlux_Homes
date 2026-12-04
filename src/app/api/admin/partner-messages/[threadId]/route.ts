@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 // GET /api/admin/partner-messages/[threadId] — full conversation for one thread
 export async function GET(
   _req: NextRequest,
   ctx: { params: Promise<{ threadId: string }> }
 ) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { threadId } = await ctx.params;

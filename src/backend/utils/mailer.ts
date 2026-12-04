@@ -506,6 +506,70 @@ export async function sendEmployeeWelcomeEmail(
   }
 }
 
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+// A staff member's password was reset from Team → Staff Management. Sends the
+// temporary password and asks them to change it after signing in.
+export async function sendStaffPasswordResetEmail(
+  email: string,
+  fullname: string,
+  password: string,
+  loginUrl: string,
+): Promise<boolean> {
+  try {
+    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASSWORD) {
+      console.warn("Email not configured — staff password reset email not sent.");
+      return false;
+    }
+    const transporter = nodemailer.createTransport({
+      service: "gmail",
+      auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASSWORD },
+    });
+    const name = escapeHtml(fullname || "there");
+    const pw = escapeHtml(password);
+    const url = escapeHtml(loginUrl);
+    const html = `
+      <!DOCTYPE html>
+      <html lang="en">
+      <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Your password was reset - D'Lux Homes</title></head>
+      <body style="margin:0;padding:24px 16px;font-family:Arial,Helvetica,sans-serif;line-height:1.6;color:#1F160E;background:#F6EFE2;">
+        <div style="max-width:560px;margin:0 auto;background:#FFFCF4;border-radius:20px;overflow:hidden;border:1px solid #E0CEB2;">
+          <div style="background:#1F160E;color:#FFFCF4;padding:32px;text-align:center;">
+            <div style="font-family:Georgia,serif;font-size:28px;">D&rsquo;Lux Homes</div>
+            <div style="font-size:13.5px;color:rgba(255,252,244,.65);margin-top:6px;">Staff Portal</div>
+          </div>
+          <div style="padding:32px 34px;">
+            <p style="font-family:Georgia,serif;font-size:21px;margin:0 0 12px;">Hi ${name},</p>
+            <p style="color:#6B5A42;font-size:15px;margin:0 0 20px;">Your D&rsquo;Lux Homes staff password has been reset. Sign in with this temporary password:</p>
+            <div style="background:#F6EFE2;border-radius:12px;padding:18px;text-align:center;margin:0 0 20px;">
+              <div style="font-size:12px;color:#8B7458;text-transform:uppercase;letter-spacing:.08em;">Temporary password</div>
+              <div style="font-family:'Courier New',monospace;font-size:22px;font-weight:bold;letter-spacing:.04em;margin-top:6px;">${pw}</div>
+            </div>
+            <div style="text-align:center;margin:26px 0;">
+              <a href="${url}" style="display:inline-block;background:#1F160E;color:#FFFCF4;padding:14px 34px;text-decoration:none;border-radius:999px;font-weight:600;font-size:14.5px;">Sign in</a>
+            </div>
+            <div style="background:#F6EFE2;border-left:3px solid #B07848;padding:16px 20px;border-radius:10px;">
+              <p style="margin:0;color:#6B5A42;font-size:13.5px;">After signing in, open <strong>Profile</strong> and choose <strong>Change password</strong> to pick your own. If you didn&rsquo;t ask for this, tell the Owner right away.</p>
+            </div>
+          </div>
+          <div style="background:#1F160E;color:#8B7458;padding:20px;text-align:center;font-size:12px;">&copy; ${new Date().getFullYear()} D&rsquo;Lux Homes</div>
+        </div>
+      </body>
+      </html>`;
+    await transporter.sendMail({
+      from: `"D'Lux Homes" <${process.env.EMAIL_USER}>`,
+      to: email,
+      subject: "Your D'Lux Homes staff password was reset",
+      html,
+    });
+    return true;
+  } catch (error) {
+    console.error("Error sending staff password reset email:", error);
+    return false;
+  }
+}
+
 // Send a password-reset email with a tokenized link. Returns true if sent.
 export async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<boolean> {
   try {

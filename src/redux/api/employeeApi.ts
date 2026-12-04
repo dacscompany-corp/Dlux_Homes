@@ -89,6 +89,10 @@ export const employeeApi = createApi({
             invalidatesTags: ['Employee']
         }),
 
+        resetEmployeePassword: builder.mutation<{ success: boolean; emailed: boolean }, { id: string; password: string; sendEmail: boolean }>({
+            query: ({ id, password, sendEmail }) => ({ url: `/admin/employees/${id}/password`, method: "PUT", body: { password, sendEmail } }),
+        }),
+
         // Self-service: any signed-in employee's own profile and password.
         getMyProfile: builder.query<MyProfile, void>({
             query: () => ({ url: "/admin/me" }),
@@ -126,6 +130,7 @@ export const {
     useDeleteEmployeeMutation,
     useLoginEmployeeMutation,
     useSetEmployeeStatusMutation,
+    useResetEmployeePasswordMutation,
     useGetMyProfileQuery,
     useUpdateMyProfileMutation,
     useChangeMyPasswordMutation

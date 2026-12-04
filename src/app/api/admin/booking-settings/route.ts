@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
-import { requireAdmin } from '@/backend/utils/requireAdmin';
+import { requireAdmin, requireOwner } from '@/backend/utils/requireAdmin';
 
 const DEFAULT_CATEGORIES = [
   { name: '6-Hour Booking',          duration_hours: 6,  price: 999,  first_check_in: '08:00', last_check_in: '17:00', sort_order: 1, available_days: '[0,1,2,3,4,5]' },
@@ -122,7 +122,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   const client = await pool.connect();
   try {

@@ -1,5 +1,5 @@
 import { getHavenById, updateHaven } from "@/backend/controller/roomController";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 import pool from "@/backend/config/db";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -17,7 +17,7 @@ export async function GET(request: NextRequest, { params }: RouteContext): Promi
 }
 
 export async function PUT(request: NextRequest, { params }: RouteContext): Promise<NextResponse> {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { id } = await params;

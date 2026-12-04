@@ -5,7 +5,7 @@ import {
   deleteBlockedDate,
 } from "@/backend/controller/blockedDatesController";
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireAdmin, requireOwner } from "@/backend/utils/requireAdmin";
 import pool from "@/backend/config/db";
 
 // GET /api/admin/blocked-dates
@@ -43,19 +43,19 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   return createBlockedDate(req);
 }
 
 export async function PUT(req: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   return updateBlockedDate(req);
 }
 
 export async function DELETE(req: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   return deleteBlockedDate(req);
 }

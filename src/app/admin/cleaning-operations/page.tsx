@@ -12,10 +12,9 @@ import { LayoutDashboard, Menu, X, LogOut } from "lucide-react";
 import { useSignedInStaff } from "@/components/admin/useSignedInStaff";
 
 // Standalone route for Cleaning Operations — same content as the Owner
-// portal's "Cleaning Operations" nav tab (both render CleaningOperationsSection),
-// kept as its own page for direct links and the CSR dashboard, which doesn't
-// have Cleaning Operations as an in-page tab.
-const ADMIN_ROLES = new Set(["Owner", "CSR"]);
+// portal's "Cleaning Operations" tab (both render CleaningOperationsSection),
+// kept as its own page for direct links. Owner only.
+const ADMIN_ROLES = new Set(["Owner"]);
 
 export default function CleaningOperationsPage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -25,7 +24,7 @@ export default function CleaningOperationsPage() {
   const displayName = useSignedInStaff(role === "Owner" ? "Owner" : "CSR").name;
   const router = useRouter();
 
-  // Owner/CSR only — this is a monitoring + inspection-approval page for
+  // Owner only — this is a monitoring + inspection-approval page for
   // admin, not something a Cleaner should land on (their own equivalent is
   // My Assignments in the cleaner portal). The API routes this page calls
   // are already guarded server-side (requireAdmin/requireEmployee), but this
@@ -34,13 +33,13 @@ export default function CleaningOperationsPage() {
     if (sessionStatus === "loading") return;
     if (sessionStatus === "unauthenticated") { router.replace("/admin/login"); return; }
     if (!role || !ADMIN_ROLES.has(role)) {
-      router.replace(role === "Cleaner" ? "/admin/cleaners" : "/admin/login");
+      router.replace(role === "Cleaner" ? "/admin/cleaners" : role === "CSR" ? "/admin/csr" : "/admin/login");
     }
   }, [sessionStatus, role, router]);
 
   const isAdmin = !!role && ADMIN_ROLES.has(role);
 
-  // Block render until we know this is an Owner/CSR session — avoids a flash
+  // Block render until we know this is an Owner session — avoids a flash
   // of the monitoring table before the redirect above fires.
   if (sessionStatus === "loading" || !isAdmin) {
     return (

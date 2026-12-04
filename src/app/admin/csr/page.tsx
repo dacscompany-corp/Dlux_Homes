@@ -18,6 +18,7 @@ import { useGetNotificationsQuery, useUpdateNotificationsMutation, useGetGuestIn
 import { useGetStaffThreadsQuery } from "@/redux/api/messagesApi";
 import OfficeStaffInbox from "@/components/admin/messages/OfficeStaffInbox";
 import GuestInquiriesPanel from "@/components/admin/GuestInquiriesPanel";
+import StaffAccountPanel from "@/components/admin/cleaners/StaffAccountPanel";
 import RealtimeAlerts, { GUEST_INQUIRY_TYPE } from "@/components/admin/RealtimeAlerts";
 import PromotionModal, { type PromotionFormState } from "@/components/admin/PromotionModal";
 import {
@@ -35,8 +36,8 @@ import {
   Menu, X, LogOut, Check, XCircle, Eye, UserCheck, UserMinus,
   Clock, Sun, Users, ChevronDown, CreditCard, Package, Wrench,
   BarChart2, MapPin, Plus, FileText, AlertCircle,
-  Mail, Phone, Shield, PhilippinePeso, CheckCircle2, Trash2,
-  Pencil, ImageIcon, Sparkles, MessageCircleQuestion,
+  Mail, Shield, PhilippinePeso, CheckCircle2, Trash2,
+  Pencil, ImageIcon, MessageCircleQuestion,
 } from "lucide-react";
 import { useSignedInStaff } from "@/components/admin/useSignedInStaff";
 
@@ -576,22 +577,6 @@ export default function CSRDashboard() {
             );
           })}
         </nav>
-
-        {/* Cleaning Operations — a separate route (not an in-page tab like the
-            items above), so it's a Link styled to match rather than a button
-            wired into activeNav. */}
-        <div className="px-3 pb-2">
-          <Link
-            href="/admin/cleaning-operations"
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all text-sm"
-            style={{ color: "rgba(250,247,241,0.6)", fontWeight: 500 }}
-            onMouseEnter={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "rgba(250,247,241,0.06)"; }}
-            onMouseLeave={(e) => { (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}
-          >
-            <Sparkles className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={1.5} style={{ color: "rgba(250,247,241,0.45)" }} />
-            Cleaning Operations
-          </Link>
-        </div>
 
         <div className="px-3 py-4 border-t" style={{ borderColor: "rgba(250,247,241,0.1)" }}>
           <div className="flex items-center gap-3 px-3 py-2.5 rounded-xl" style={{ backgroundColor: "rgba(250,247,241,0.1)" }}>
@@ -1326,7 +1311,7 @@ export default function CSRDashboard() {
             <div className="border overflow-hidden" style={{ borderColor: "#ece5d4" }}>
               <div className="px-6 py-4 border-b" style={{ borderColor: "#ece5d4" }}>
                 <h3 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 19, lineHeight: 1, color: "#1f1b16" }}>Activity Logs</h3>
-                <p className="text-xs mt-0.5" style={{ color: "#8B6344" }}>All actions performed by CSR staff</p>
+                <p className="text-xs mt-0.5" style={{ color: "#8B6344" }}>Your recent actions in the portal</p>
               </div>
               <div className="divide-y" style={{ borderColor: "#F7F0E3" }}>
                 {activityLogs.map((log) => {
@@ -1427,40 +1412,7 @@ export default function CSRDashboard() {
           {activeNav === "Profile" && (
             <div className="max-w-lg">
               <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16", marginBottom: 24 }}>My Profile</h2>
-              <div className="border p-6 mb-4" style={{ borderColor: "#ece5d4" }}>
-                <div className="flex items-center gap-4 mb-6">
-                  <div className="w-16 h-16 rounded-2xl flex items-center justify-center text-white text-xl font-bold" style={{ backgroundColor: "#059669" }}>{me.initials}</div>
-                  <div>
-                    <p className="font-bold text-lg" style={{ color: "#1a1a1a" }}>{me.name}</p>
-                    <p className="text-sm" style={{ color: "#8B6344" }}>Customer Service Representative</p>
-                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full mt-1" style={{ backgroundColor: "#d1fae5", color: "#065f46" }}>
-                      <span className="w-1.5 h-1.5 rounded-full bg-current" />Active
-                    </span>
-                  </div>
-                </div>
-                <div className="space-y-3">
-                  {[
-                    { icon: Mail,  label: "Email",  value: me.email || "—" },
-                    { icon: Phone, label: "Phone",  value: "+63 912 345 6789" },
-                    { icon: MapPin,label: "Office", value: "Mother Ignacia Ave, Diliman, QC" },
-                    { icon: Shield,label: "Role",   value: "CSR — Customer Service Representative" },
-                  ].map((row) => {
-                    const Icon = row.icon;
-                    return (
-                      <div key={row.label} className="flex items-center gap-3 py-2 border-t" style={{ borderColor: "#F7F0E3" }}>
-                        <Icon className="w-4 h-4 flex-shrink-0" style={{ color: "#D4BFA0" }} />
-                        <span className="text-xs font-semibold w-16 flex-shrink-0" style={{ color: "#8B6344" }}>{row.label}</span>
-                        <span className="text-sm" style={{ color: "#1a1a1a" }}>{row.value}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <button onClick={() => toast("Your profile is managed by the Owner. Contact them to update your details.", { icon: "ℹ️" })} className="w-full py-3 rounded-2xl text-sm font-semibold border cursor-pointer transition-colors" style={{ color: "#B07848", borderColor: "#D4BFA0", backgroundColor: "#F7F0E3" }}
-                onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#EDE0CE"}
-                onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}>
-                Edit Profile
-              </button>
+              <StaffAccountPanel size="desktop" />
             </div>
           )}
 

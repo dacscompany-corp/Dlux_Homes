@@ -9,7 +9,7 @@ import { NextResponse } from "next/server";
 // CSR in the CSR portal, a Cleaner in the cleaner portal. The Owner no longer
 // gets into the CSR or cleaner portals — those pages show the signed-in
 // account's own work, so an Owner there saw an empty, misleading view.
-// Cleaning Operations is shared by Owner and CSR (both manage cleaning).
+// Cleaning Operations is the Owner's (it was removed from the CSR portal).
 const roleHome: Record<string, string> = {
   Owner: "/admin/owners",
   CSR: "/admin/csr",
@@ -20,7 +20,7 @@ const PORTAL_ROLES: { prefix: string; roles: string[] }[] = [
   { prefix: "/admin/owners", roles: ["Owner"] },
   { prefix: "/admin/csr", roles: ["CSR"] },
   { prefix: "/admin/cleaners", roles: ["Cleaner"] },
-  { prefix: "/admin/cleaning-operations", roles: ["Owner", "CSR"] },
+  { prefix: "/admin/cleaning-operations", roles: ["Owner"] },
   // Printable sheet with the Wi-Fi password — the page itself also requires Owner/CSR.
   { prefix: "/admin/house-rules", roles: ["Owner", "CSR"] },
 ];

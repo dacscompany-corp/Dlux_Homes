@@ -45,7 +45,10 @@ import { ProfitabilitySection } from "@/components/admin/owners/finance/Profitab
 import NewBookingWizard from "@/components/admin/NewBookingWizard";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { DluxLoaderOverlay } from "@/components/brand/DluxLoader";
+import StaffAccountPanel from "@/components/admin/cleaners/StaffAccountPanel";
+import StaffPasswordResetDialog, { type ResetTarget } from "@/components/admin/owners/StaffPasswordResetDialog";
 import {
+  KeyRound,
   LayoutDashboard,
   CalendarDays,
   Building2,
@@ -162,7 +165,7 @@ export default function OwnerDashboard() {
   const [activeNav, setActiveNav] = useState("Overview");
   const [propertyTab, setPropertyTab] = useState<"havens"|"maintenance"|"cleaning">("havens");
   const [commTab, setCommTab]         = useState<"inquiries"|"reviews"|"messages"|"guest">("inquiries");
-  const [systemTab, setSystemTab]     = useState<"settings"|"logs">("settings");
+  const [systemTab, setSystemTab]     = useState<"settings"|"logs"|"account">("settings");
   const [overviewTab, setOverviewTab] = useState<"dashboard"|"analytics">("dashboard");
   const [bookingsTab, setBookingsTab] = useState<"list"|"calendar"|"blocked">("list");
   // Where a clicked notification sends Cleaning Operations: which tab, and
@@ -450,6 +453,7 @@ export default function OwnerDashboard() {
   // Team → Staff Management: the account awaiting deactivate/reactivate confirmation.
   const [statusTarget, setStatusTarget] = useState<{ uuid: string; name: string; role: string; status: string } | null>(null);
   const [setEmployeeStatus, { isLoading: statusSaving }] = useSetEmployeeStatusMutation();
+  const [resetTarget, setResetTarget] = useState<ResetTarget | null>(null);
   const confirmStatusChange = async () => {
     if (!statusTarget) return;
     const next = statusTarget.status === "active" ? "inactive" : "active";
@@ -1320,6 +1324,8 @@ export default function OwnerDashboard() {
             }} />
             <button
               type="button"
+              title="My account"
+              onClick={() => { setActiveNav("System"); setSystemTab("account"); setSidebarOpen(false); }}
               className="flex items-center gap-2.5 rounded-lg transition-colors cursor-pointer"
               style={{ padding: "6px 12px 6px 6px", background: "transparent", border: 0 }}
               onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#f3eee2"}
@@ -2655,6 +2661,15 @@ export default function OwnerDashboard() {
                               onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
                               <FileText className="w-3.5 h-3.5" />
                             </button>
+                            {staff.uuid && staff.uuid !== ownerId && (
+                              <button type="button" title="Reset password" aria-label={`Reset password for ${staff.name}`}
+                                onClick={() => setResetTarget({ uuid: staff.uuid, name: staff.name, role: staff.role, email: staff.email })}
+                                className="flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium cursor-pointer" style={{ color: "#8B6344" }}
+                                onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
+                                onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
+                                <KeyRound className="w-3.5 h-3.5" /> Reset password
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -2670,7 +2685,11 @@ export default function OwnerDashboard() {
 
           {/* ── System ── */}
           {activeNav === "System" && (<>
-            {tabBar([{ id: "settings", label: "Settings", icon: Settings }, { id: "logs", label: "Audit Logs", icon: Shield }], systemTab, (id) => setSystemTab(id as "settings" | "logs"))}
+            {tabBar([{ id: "settings", label: "Settings", icon: Settings }, { id: "logs", label: "Audit Logs", icon: Shield }, { id: "account", label: "My Account", icon: KeyRound }], systemTab, (id) => setSystemTab(id as typeof systemTab))}
+
+            {systemTab === "account" && (
+              <div className="max-w-lg"><StaffAccountPanel size="desktop" /></div>
+            )}
 
             {systemTab === "settings" && (
               <div className="space-y-6">
@@ -3652,6 +3671,8 @@ export default function OwnerDashboard() {
           </div>
         );
       })()}
+
+      {resetTarget && <StaffPasswordResetDialog target={resetTarget} onClose={() => setResetTarget(null)} />}
 
       {/* Generic detail modal — Staff (Team) view */}
       {statusTarget && (() => {

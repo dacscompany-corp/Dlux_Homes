@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
 import { upload_file } from "@/backend/utils/cloudinary";
 import { logAudit } from "@/backend/utils/auditLog";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 // GET /api/admin/partner-payouts/[id] — detail incl. line items
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { id } = await ctx.params;
@@ -56,7 +56,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
 //         proof_data_url?, reference_number?, reviewer_notes?, scheduled_date? }
 // Used by admin to advance the payout through its state machine + attach proof.
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { id } = await ctx.params;

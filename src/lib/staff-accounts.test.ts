@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { checkNewStaff, checkRoleChange, checkStatusChange, isStaffRole, normalizeEmail } from "./staff-accounts";
+import { checkNewStaff, checkPasswordReset, checkRoleChange, checkStatusChange, isStaffRole, normalizeEmail } from "./staff-accounts";
 
 const valid = { first_name: "Ana", last_name: "Cruz", email: "ana@example.com", password: "longenough", role: "Cleaner" };
 
@@ -99,5 +99,31 @@ describe("checkStatusChange", () => {
 
   it("refuses to deactivate the last active Owner", () => {
     expect(checkStatusChange(owner, { id: "o2", role: "Owner", status: "active" }, "inactive", 1)).toMatchObject({ ok: false, status: 409 });
+  });
+});
+
+describe("checkPasswordReset", () => {
+  const owner = { id: "o1", role: "Owner" };
+  const csr = { id: "c1", role: "CSR" };
+  const ok = "Temp-Pass-2026";
+
+  it("lets a CSR reset a Cleaner or another CSR", () => {
+    expect(checkPasswordReset(csr, { id: "x", role: "Cleaner" }, ok)).toEqual({ ok: true });
+    expect(checkPasswordReset(csr, { id: "c2", role: "CSR" }, ok)).toEqual({ ok: true });
+  });
+
+  it("keeps Owner accounts to Owners", () => {
+    expect(checkPasswordReset(csr, { id: "o1", role: "Owner" }, ok)).toMatchObject({ ok: false, status: 403 });
+    expect(checkPasswordReset(owner, { id: "o2", role: "Owner" }, ok)).toEqual({ ok: true });
+  });
+
+  it("sends people to Change password for their own account", () => {
+    expect(checkPasswordReset(owner, { id: "o1", role: "Owner" }, ok)).toMatchObject({ ok: false, status: 403 });
+  });
+
+  it("checks the password length", () => {
+    expect(checkPasswordReset(owner, { id: "x", role: "Cleaner" }, "short")).toMatchObject({ ok: false, status: 400 });
+    expect(checkPasswordReset(owner, { id: "x", role: "Cleaner" }, "x".repeat(73))).toMatchObject({ ok: false, status: 400 });
+    expect(checkPasswordReset(owner, { id: "x", role: "Cleaner" }, undefined)).toMatchObject({ ok: false, status: 400 });
   });
 });

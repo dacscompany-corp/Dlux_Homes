@@ -1,6 +1,6 @@
 import { getAllAdminRooms, updateHaven } from "@/backend/controller/roomController";
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireAdmin, requireOwner } from "@/backend/utils/requireAdmin";
 
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const guard = await requireAdmin();
@@ -9,7 +9,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 }
 
 export async function PUT(request: NextRequest): Promise<NextResponse> {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   return updateHaven(request);
 }

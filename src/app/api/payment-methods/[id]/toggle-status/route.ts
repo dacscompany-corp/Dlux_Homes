@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
 import { logActivity } from '@/backend/utils/activityLogger';
-import { requireAdmin } from '@/backend/utils/requireAdmin';
+import { requireOwner } from '@/backend/utils/requireAdmin';
 
 // Toggling a payment method active/inactive controls what guests can pay into —
 // staff only, same rationale as the other payment-methods writes.
@@ -11,7 +11,7 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const guard = await requireAdmin();
+    const guard = await requireOwner();
     if (!guard.ok) return guard.response;
     const session = guard.session;
 

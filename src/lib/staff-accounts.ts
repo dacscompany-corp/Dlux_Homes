@@ -94,3 +94,33 @@ export function checkStatusChange(
   }
   return { ok: true };
 }
+
+/**
+ * Whether the signed-in admin may set a new password for a staff member who
+ * forgot theirs (Team → Staff Management → Reset password).
+ *
+ *   - not for your own account — that's Profile → Change password, which asks
+ *     for the current one;
+ *   - only an Owner resets an Owner's password, same as the role rule — or a
+ *     CSR could take over the Owner account;
+ *   - the new password meets the same length rule as a new account.
+ */
+export function checkPasswordReset(
+  caller: { id: string | null | undefined; role: string | null | undefined },
+  target: { id: string; role: string },
+  password: unknown,
+): StaffCheck {
+  if (caller.id && String(caller.id) === String(target.id)) {
+    return { ok: false, status: 403, error: "Use Profile → Change password for your own account." };
+  }
+  if (target.role === "Owner" && caller.role !== "Owner") {
+    return { ok: false, status: 403, error: "Only an Owner can reset an Owner's password." };
+  }
+  if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
+    return { ok: false, status: 400, error: `The password must be at least ${MIN_PASSWORD_LENGTH} characters.` };
+  }
+  if (password.length > 72) {
+    return { ok: false, status: 400, error: "The password can be at most 72 characters." };
+  }
+  return { ok: true };
+}

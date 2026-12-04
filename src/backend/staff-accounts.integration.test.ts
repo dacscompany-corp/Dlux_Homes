@@ -23,6 +23,7 @@ const h = vi.hoisted(() => {
     db: null as unknown as import("@electric-sql/pglite").PGlite,
     session: null as Session,
     notifications: [] as Array<Record<string, unknown>>,
+    resetEmails: [] as Array<{ email: string; password: string }>,
   };
 });
 
@@ -64,15 +65,22 @@ vi.mock("@/backend/utils/notificationHelper", () => ({
   createNotificationsForRoles: vi.fn(async (roles: string[], data: Record<string, unknown>) => { h.notifications.push({ roles, ...data }); }),
 }));
 vi.mock("@/backend/utils/activityLogger", () => ({ logActivity: vi.fn(async () => {}) }));
-vi.mock("@/backend/utils/mailer", () => ({ sendEmployeeWelcomeEmail: vi.fn(async () => {}) }));
+vi.mock("@/backend/utils/mailer", () => ({
+  sendEmployeeWelcomeEmail: vi.fn(async () => {}),
+  sendStaffPasswordResetEmail: vi.fn(async (email: string, _name: string, password: string) => { h.resetEmails.push({ email, password }); return true; }),
+}));
 vi.mock("@/backend/utils/cloudinary", () => ({ upload_file: vi.fn(async () => ({ url: "https://img.test/x.jpg" })) }));
 vi.mock("@/backend/utils/sendOtpEmail", () => ({ sendOtpEmail: vi.fn(async () => {}) }));
 vi.mock("next-auth", () => ({ getServerSession: vi.fn(async () => h.session) }));
 
 // Imported after the mocks are registered.
 import { authOptions } from "@/lib/auth";
-import { POST as createEmployeeRoute } from "@/app/api/admin/employees/route";
+import { POST as createEmployeeRoute, GET as listEmployeesRoute } from "@/app/api/admin/employees/route";
+import { GET as getEmployeeRoute } from "@/app/api/admin/employees/[id]/route";
+import { GET as activityLogsRoute, DELETE as deleteActivityLogsRoute } from "@/app/api/admin/activity-logs/route";
+import { GET as revenueSummaryRoute } from "@/app/api/admin/analytics/summary/route";
 import { PUT as updateEmployeeRoute } from "@/app/api/admin/employees/[id]/route";
+import { PUT as resetPasswordRoute } from "@/app/api/admin/employees/[id]/password/route";
 import { listStaffThreads, sendStaffMessage, getStaffThreadMessages } from "@/backend/controller/staffMessageController";
 
 // ── Schema ────────────────────────────────────────────────────────────────────
@@ -156,6 +164,7 @@ beforeEach(async () => {
   await h.db.exec(`TRUNCATE employees RESTART IDENTITY CASCADE;`);
   await h.db.exec(`TRUNCATE conversations RESTART IDENTITY CASCADE;`).catch(() => {});
   h.notifications.length = 0;
+  h.resetEmails.length = 0;
   OWNER = await seedEmployee("Owner", "Olivia");
   CSR = await seedEmployee("CSR", "Carlo");
 });
@@ -163,8 +172,8 @@ beforeEach(async () => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 describe("adding a staff account", () => {
-  it("a CSR can add a cleaner; the email is stored lowercase", async () => {
-    as(CSR, "CSR");
+  it("the Owner adds a cleaner; the email is stored lowercase", async () => {
+    as(OWNER, "Owner");
     const res = await post(newStaff());
     expect(res.status).toBe(201);
     const row = (await h.db.query<{ email: string; role: string; status: string }>(
@@ -174,7 +183,7 @@ describe("adding a staff account", () => {
   });
 
   it("refuses the same email again, whatever its capital letters", async () => {
-    as(CSR, "CSR");
+    as(OWNER, "Owner");
     await post(newStaff());
     const again = await post(newStaff({ email: "MARIA.SANTOS@example.com", employment_id: "EMP-X" }));
     expect(again.status).toBe(409);
@@ -195,6 +204,11 @@ describe("adding a staff account", () => {
     expect((await post(newStaff({ role: "Owner", email: "boss@example.com" }))).status).toBe(201);
   });
 
+  it("a CSR cannot add staff accounts — that is the Owner's Staff Management", async () => {
+    as(CSR, "CSR");
+    expect((await post(newStaff())).status).toBe(403);
+  });
+
   it("a cleaner cannot add accounts at all", async () => {
     const cleaner = await seedEmployee("Cleaner", "Cris");
     as(cleaner, "Cleaner");
@@ -204,14 +218,14 @@ describe("adding a staff account", () => {
 
 describe("signing in with a new account", () => {
   it("works with any capitals or stray spaces in the email", async () => {
-    as(CSR, "CSR");
+    as(OWNER, "Owner");
     await post(newStaff());
     const user = await login("  maria.SANTOS@example.com ", "Cleaner#2026");
     expect(user).toMatchObject({ email: "maria.santos@example.com", role: "Cleaner", name: "Maria Santos" });
   });
 
   it("a wrong password with different capitals fails cleanly and counts the attempt", async () => {
-    as(CSR, "CSR");
+    as(OWNER, "Owner");
     await post(newStaff());
     await expect(login("MARIA.SANTOS@EXAMPLE.COM", "wrong-password")).rejects.toThrow(/Invalid email or password/);
     const attempts = (await h.db.query<{ login_attempts: number }>(
@@ -261,7 +275,7 @@ describe("editing a staff account", () => {
 
 describe("a brand-new cleaner and staff messaging", () => {
   it("gets an office thread on first use, and every Owner/CSR can answer it", async () => {
-    as(CSR, "CSR");
+    as(OWNER, "Owner");
     await post(newStaff());
     const maria = (await h.db.query<{ id: string }>(`SELECT id::text AS id FROM employees WHERE first_name = 'Maria'`)).rows[0].id;
 
@@ -286,7 +300,7 @@ describe("a brand-new cleaner and staff messaging", () => {
   });
 
   it("a second new cleaner can't open the first one's thread", async () => {
-    as(CSR, "CSR");
+    as(OWNER, "Owner");
     await post(newStaff());
     await post(newStaff({ email: "second@example.com", first_name: "Sam" }));
     const ids = (await h.db.query<{ id: string; first_name: string }>(`SELECT id::text AS id, first_name FROM employees WHERE role = 'Cleaner'`)).rows;
@@ -295,5 +309,113 @@ describe("a brand-new cleaner and staff messaging", () => {
     const [thread] = await listStaffThreads({ id: maria, role: "Cleaner", name: "Maria Santos" });
     await expect(getStaffThreadMessages({ id: sam, role: "Cleaner", name: "Sam Santos" }, thread.conversation_id!))
       .rejects.toThrow(/another cleaner/);
+  });
+});
+
+describe("resetting a forgotten staff password", () => {
+  const reset = (id: string, body: unknown) =>
+    resetPasswordRoute(new NextRequest(`http://localhost/api/admin/employees/${id}/password`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }), { params: Promise.resolve({ id }) });
+  const idOf = async (email: string) =>
+    (await h.db.query<{ id: string }>(`SELECT id::text AS id FROM employees WHERE email = $1`, [email])).rows[0].id;
+
+  it("lets a locked-out cleaner sign in with the new password, and the old one stops working", async () => {
+    as(OWNER, "Owner");
+    await post(newStaff());
+    const maria = await idOf("maria.santos@example.com");
+    await h.db.query(`UPDATE employees SET login_attempts = 3 WHERE id = $1::uuid`, [maria]);
+    await expect(login("maria.santos@example.com", "Cleaner#2026")).rejects.toThrow(/locked/i);
+
+    const res = await reset(maria, { password: "Kq7m-Xr4T-p9Hw", sendEmail: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ success: true, emailed: true });
+    expect(h.resetEmails).toEqual([{ email: "maria.santos@example.com", password: "Kq7m-Xr4T-p9Hw" }]);
+
+    expect((await login("maria.santos@example.com", "Kq7m-Xr4T-p9Hw"))?.role).toBe("Cleaner");
+    await expect(login("maria.santos@example.com", "Cleaner#2026")).rejects.toThrow(/Invalid email or password/);
+  });
+
+  it("doesn't email unless asked", async () => {
+    as(OWNER, "Owner");
+    await post(newStaff());
+    const res = await reset(await idOf("maria.santos@example.com"), { password: "Temp-Pass-2026" });
+    expect(await res.json()).toEqual({ success: true, emailed: false });
+    expect(h.resetEmails).toEqual([]);
+  });
+
+  it("only the Owner resets passwords — a CSR can't, not even a cleaner's", async () => {
+    as(OWNER, "Owner");
+    await post(newStaff());
+    const maria = await idOf("maria.santos@example.com");
+    as(CSR, "CSR");
+    expect((await reset(maria, { password: "Temp-Pass-2026" })).status).toBe(403);
+    expect((await reset(OWNER, { password: "Temp-Pass-2026" })).status).toBe(403);
+    expect((await reset(CSR, { password: "Temp-Pass-2026" })).status).toBe(403);
+    as(OWNER, "Owner");
+    expect((await reset(CSR, { password: "Temp-Pass-2026" })).status).toBe(200);
+  });
+
+  it("refuses a short password, an unknown account, and a cleaner caller", async () => {
+    as(OWNER, "Owner");
+    await post(newStaff());
+    const maria = await idOf("maria.santos@example.com");
+    expect((await reset(maria, { password: "short" })).status).toBe(400);
+    expect((await reset("00000000-0000-0000-0000-000000000000", { password: "Temp-Pass-2026" })).status).toBe(404);
+    as(maria, "Cleaner");
+    expect((await reset(CSR, { password: "Temp-Pass-2026" })).status).toBe(403);
+  });
+});
+
+describe("what a CSR can see", () => {
+  const list = (q = "") => listEmployeesRoute(new NextRequest(`http://localhost/api/admin/employees${q}`));
+  const getOne = (id: string) => getEmployeeRoute(new NextRequest(`http://localhost/api/admin/employees/${id}`), { params: Promise.resolve({ id }) });
+
+  it("the staff list gives a CSR names and status only — no salary or address", async () => {
+    await h.db.query(`UPDATE employees SET monthly_salary = 25000, street_address = '12 Secret St' WHERE id = $1::uuid`, [OWNER]);
+    as(CSR, "CSR");
+    const rows = (await (await list()).json()).data as Record<string, unknown>[];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) {
+      expect(Object.keys(r).sort()).toEqual(["first_name", "id", "last_name", "profile_image_url", "role", "status"]);
+    }
+    as(OWNER, "Owner");
+    const full = (await (await list()).json()).data as Record<string, unknown>[];
+    expect(full.find((r) => r.id === OWNER)).toHaveProperty("monthly_salary");
+  });
+
+  it("a CSR's cleaner filter still works for assigning cleaning", async () => {
+    const cleaner = await seedEmployee("Cleaner", "Cris");
+    as(CSR, "CSR");
+    const rows = (await (await list("?role=Cleaner")).json()).data as Array<{ id: string; role: string }>;
+    expect(rows.map((r) => r.id)).toEqual([cleaner]);
+  });
+
+  it("a CSR can open their own staff record but not anyone else's", async () => {
+    as(CSR, "CSR");
+    expect((await getOne(CSR)).status).toBe(200);
+    expect((await getOne(OWNER)).status).toBe(403);
+    expect((await put(OWNER, { first_name: "Hacked" })).status).toBe(403);
+    as(OWNER, "Owner");
+    expect((await getOne(CSR)).status).toBe(200);
+  });
+
+  it("a CSR sees only their own activity, and can't delete logs", async () => {
+    await h.db.query(
+      `INSERT INTO employee_activity_logs (employee_id, activity_type, description)
+       VALUES ($1::uuid, 'TEST', 'owner did something'), ($2::uuid, 'TEST', 'csr did something')`,
+      [OWNER, CSR],
+    );
+    as(CSR, "CSR");
+    const body = await (await activityLogsRoute(new NextRequest(`http://localhost/api/admin/activity-logs?employee_id=${OWNER}`))).json();
+    const rows = body.data.logs as Array<{ employee_id: string }>;
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.every((r) => String(r.employee_id) === CSR)).toBe(true);
+    expect((await deleteActivityLogsRoute(new NextRequest("http://localhost/api/admin/activity-logs", { method: "DELETE" }))).status).toBe(403);
+  });
+
+  it("revenue analytics are the Owner's", async () => {
+    as(CSR, "CSR");
+    expect((await revenueSummaryRoute(new NextRequest("http://localhost/api/admin/analytics/summary"))).status).toBe(403);
   });
 });

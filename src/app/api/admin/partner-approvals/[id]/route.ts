@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
 import { logAudit } from "@/backend/utils/auditLog";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 // PATCH /api/admin/partner-approvals/[id]
 // Body: { action: 'approve' | 'reject' | 'suspend' | 'reactivate', reason? }
@@ -12,7 +12,7 @@ import { requireAdmin } from "@/backend/utils/requireAdmin";
 //   active           → 'suspended'  (suspend — reason required)
 //   suspended        → 'active'     (reactivate)
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const session = guard.session;

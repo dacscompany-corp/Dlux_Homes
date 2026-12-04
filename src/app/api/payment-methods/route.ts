@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
 import { upload_image_from_form } from '@/backend/utils/fileUpload';
 import { logActivity } from '@/backend/utils/activityLogger';
-import { requireAdmin } from '@/backend/utils/requireAdmin';
+import { requireOwner } from '@/backend/utils/requireAdmin';
 
 // GET is PUBLIC BY DESIGN — Components/Checkout.tsx fetches this from the
 // unauthenticated booking flow to list available payment options to the
@@ -46,7 +46,7 @@ export async function GET() {
 // POST creates a new payment channel — staff only (see PUT/DELETE rationale).
 export async function POST(request: NextRequest) {
   try {
-    const guard = await requireAdmin();
+    const guard = await requireOwner();
     if (!guard.ok) return guard.response;
     const session = guard.session;
 

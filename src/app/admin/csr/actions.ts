@@ -9,6 +9,13 @@ import { upload_image_from_form } from "@/backend/utils/fileUpload";
 import type { PromoStayType } from "@/redux/api/promotionsApi";
 import { securityDepositFor, DEPOSIT_DEFAULT } from "@/lib/pricing";
 
+// Every export in a 'use server' file is a public endpoint anyone can POST to,
+// so each action checks the caller is the Owner or a CSR before doing anything.
+async function assertAdmin(): Promise<void> {
+  const guard = await requireAdmin();
+  if (!guard.ok) throw new Error("Sign in as the Owner or a CSR to do this.");
+}
+
 export interface DepositRecord {
   id: string; // UUID from booking_security_deposits
   deposit_id: string; // Formatted display ID (DP-XXX)
@@ -40,6 +47,7 @@ export interface DepositRecord {
 }
 
 export async function getDeposits(): Promise<DepositRecord[]> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     const query = `
@@ -180,6 +188,7 @@ export async function updateDepositStatus(
   paymentMethod?: string,
   paymentProofUrl?: string
 ): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
@@ -557,6 +566,7 @@ export async function verifyCleanerCollection(
   employeeId?: string,
   rejectionReason?: string
 ): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -690,6 +700,7 @@ export async function approveDownPaymentByBookingId(bookingId: string): Promise<
 
 // Test function to check database connection
 export async function testDatabaseConnection(): Promise<string> {
+  await assertAdmin();
   console.log('Testing database connection...');
   const client = await pool.connect();
   try {
@@ -711,6 +722,7 @@ export async function processPartialRefund(
   deductionReason: string,
   employeeId?: string
 ): Promise<void> {
+  await assertAdmin();
   console.log('processPartialRefund called with:', {
     depositId,
     refundAmount,
@@ -851,6 +863,7 @@ export async function processForfeiture(
   forfeitureReason: string,
   employeeId?: string
 ): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
@@ -951,6 +964,7 @@ export async function processFullRefund(
   amount: number = 0,
   employeeId?: string
 ): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
@@ -1053,6 +1067,7 @@ export async function refundDeposit(
   refundAmount: number,
   notes?: string
 ): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     const now = new Date();
@@ -1101,6 +1116,7 @@ export async function forfeitDeposit(
   forfeitAmount: number,
   reason?: string
 ): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query(
@@ -1121,6 +1137,7 @@ export async function forfeitDeposit(
 
 // Delete deposit record
 export async function deleteDeposit(depositId: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query(
@@ -1197,6 +1214,7 @@ export interface DeliverableRecord {
 }
 
 export async function getDeliverables(): Promise<DeliverableRecord[]> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // First try the query with havens join
@@ -1553,6 +1571,7 @@ export async function getDeliverables(): Promise<DeliverableRecord[]> {
 
 // Update deliverable status
 export async function updateDeliverableStatus(deliverableId: string, newStatus: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     const statusMap: Record<string, string> = {
@@ -1591,6 +1610,7 @@ export async function updateDeliverableStatus(deliverableId: string, newStatus: 
 
 // Mark deliverable as preparing
 export async function markDeliverablePreparing(deliverableId: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query(
@@ -1607,6 +1627,7 @@ export async function markDeliverablePreparing(deliverableId: string): Promise<v
 
 // Mark deliverable as delivered
 export async function markDeliverableDelivered(deliverableId: string, notes?: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Use Philippine timezone (Asia/Manila) for delivered_at timestamp
@@ -1628,6 +1649,7 @@ export async function markDeliverableDelivered(deliverableId: string, notes?: st
 // deliverables by booking, so the "Mark Delivered" row action applies to the
 // whole booking's pending/preparing items at once.
 export async function markBookingDeliverablesDelivered(bookingUuid: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query(
@@ -1646,6 +1668,7 @@ export async function markBookingDeliverablesDelivered(bookingUuid: string): Pro
 
 // Cancel deliverable
 export async function cancelDeliverable(deliverableId: string, reason?: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query(
@@ -1664,6 +1687,7 @@ export async function cancelDeliverable(deliverableId: string, reason?: string):
 
 // Refund deliverable
 export async function refundDeliverable(deliverableId: string, reason?: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     await client.query(
@@ -1706,6 +1730,7 @@ export interface DiscountRecord {
 }
 
 export async function getDiscounts(havenId?: string): Promise<DiscountRecord[]> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     let query = `
@@ -1791,6 +1816,7 @@ export async function createDiscount(discountData: {
   max_uses?: number;
   employeeId?: string;
 }): Promise<DiscountRecord> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
@@ -1899,6 +1925,7 @@ export async function updateDiscount(
   }>,
   employeeId?: string
 ): Promise<DiscountRecord> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
@@ -2077,6 +2104,7 @@ export async function updateDiscount(
 }
 
 export async function getDiscountProperties(discountId: string): Promise<string[]> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     const query = `
@@ -2096,6 +2124,7 @@ export async function getDiscountProperties(discountId: string): Promise<string[
 }
 
 export async function deleteDiscount(id: string, employeeId?: string): Promise<void> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
@@ -2141,6 +2170,7 @@ export async function deleteDiscount(id: string, employeeId?: string): Promise<v
 }
 
 export async function toggleDiscountStatus(id: string, active: boolean, employeeId?: string): Promise<DiscountRecord> {
+  await assertAdmin();
   const client = await pool.connect();
   try {
     // Get IP address and user agent from headers
