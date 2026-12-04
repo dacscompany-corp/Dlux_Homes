@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
 import { logAudit } from "@/backend/utils/auditLog";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 // PATCH /api/admin/amenity-verifications/[id]
 // Body:
@@ -10,7 +10,7 @@ import { requireAdmin } from "@/backend/utils/requireAdmin";
 //   rejection_reason?: string (shown to partner on reject / revision)
 //   reverify_at?: string      (ISO date — optional, when admin wants reverification)
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const session = guard.session;

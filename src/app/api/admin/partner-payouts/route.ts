@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
 import { upload_file } from "@/backend/utils/cloudinary";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 // GET /api/admin/partner-payouts
 //   ?status=pending|processing|paid|failed|cancelled|all
 //   ?partner_id=<uuid>
 // Returns enriched payout rows with partner context and line items.
 export async function GET(req: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const url = new URL(req.url);
@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
 //   proof_data_url?, notes?
 // }
 export async function POST(req: NextRequest) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   const client = await pool.connect();
   try {

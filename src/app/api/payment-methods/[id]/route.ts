@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
 import { upload_image_from_form } from '@/backend/utils/fileUpload';
 import { logActivity } from '@/backend/utils/activityLogger';
-import { requireAdmin } from '@/backend/utils/requireAdmin';
+import { requireOwner } from '@/backend/utils/requireAdmin';
 
 // Payment methods are the bank/GCash/QR accounts guests pay into. Editing them
 // is a financial-fraud vector (redirect real payments), so writes are restricted
@@ -14,7 +14,7 @@ export async function PUT(
 ) {
   try {
     const { id } = await params;
-    const guard = await requireAdmin();
+    const guard = await requireOwner();
     if (!guard.ok) return guard.response;
     const session = guard.session;
 
@@ -134,7 +134,7 @@ export async function DELETE(
 ) {
   try {
     const { id } = await params;
-    const guard = await requireAdmin();
+    const guard = await requireOwner();
     if (!guard.ok) return guard.response;
     const session = guard.session;
 

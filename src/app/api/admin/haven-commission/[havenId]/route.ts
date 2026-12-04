@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 const VALID_TYPES = ["percentage", "fixed_daily", "fixed_commission", "hybrid"] as const;
 const VALID_SCHEDULES = ["weekly", "biweekly", "monthly", "per_booking"] as const;
 
 // GET — current commission for one haven (with partner default for fallback context)
 export async function GET(_req: NextRequest, ctx: { params: Promise<{ havenId: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { havenId } = await ctx.params;
@@ -36,7 +36,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ havenId: s
 
 // PATCH — update the haven's commission config. Pass null to clear and inherit partner default.
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ havenId: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const { havenId } = await ctx.params;

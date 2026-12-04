@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
 import { logAudit } from "@/backend/utils/auditLog";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 // PATCH /api/admin/haven-listing-status/[havenId]
 // Body: { listing_status: 'active' | 'disabled' | 'suspended', reason?: string }
@@ -10,7 +10,7 @@ import { requireAdmin } from "@/backend/utils/requireAdmin";
 // rejecting the partner's approval status. Separate from property_approval so
 // approve→reject and active→disabled are two independent levers.
 export async function PATCH(req: NextRequest, ctx: { params: Promise<{ havenId: string }> }) {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const session = guard.session;

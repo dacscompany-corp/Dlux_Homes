@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ const extractSpreadsheetId = (raw: string) => {
 };
 
 export async function GET() {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
   try {
     const spreadsheetIdRaw = process.env.SPREADSHEET_ID || "";

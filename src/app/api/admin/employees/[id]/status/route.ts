@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
-import { requireAdmin } from "@/backend/utils/requireAdmin";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 import { logActivity } from "@/backend/utils/activityLogger";
 import { checkStatusChange } from "@/lib/staff-accounts";
 import { releaseInactiveCleanerTasks } from "@/backend/controller/cleanersController";
@@ -13,14 +13,14 @@ interface RouteContext {
 
 // PATCH /api/admin/employees/[id]/status  { status: "active" | "inactive" }
 //
-// Deactivate or reactivate a staff account (Owner/CSR, Team → Staff
+// Deactivate or reactivate a staff account (Owner only, Team → Staff
 // Management). The account is kept — its history, assignments and logs stay
 // intact — but an inactive account can't sign in, its open sessions are turned
 // away by requireEmployee(), and an inactive Cleaner is skipped by automatic
 // cleaning assignment. The rules (not yourself, Owners only by an Owner, never
 // the last active Owner) live in checkStatusChange.
 export async function PATCH(request: NextRequest, { params }: RouteContext): Promise<NextResponse> {
-  const guard = await requireAdmin();
+  const guard = await requireOwner();
   if (!guard.ok) return guard.response;
 
   const { id } = await params;

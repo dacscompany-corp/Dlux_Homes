@@ -40,8 +40,20 @@
 //   - /api/admin/activity-logs POST  (self-logging from any role)
 //   - /api/admin/employee-activity POST (same)
 //
-// Routes that use requireOwner() instead (Owner only):
-//   - /api/admin/overhead/**   (financial: rent, dues, margins)
+// Routes that use requireOwner() instead (Owner only). A CSR works bookings,
+// payments, deposits, discounts/promotions, deliverables, cleaning, inventory,
+// guest inquiries and messages; everything below runs the business and is the
+// Owner's alone, even though the CSR portal never links to it:
+//   - /api/admin/overhead/**, /api/admin/analytics/**  (money: margins, revenue)
+//   - /api/admin/audit-logs, system-audit-logs, activity-stats; activity-logs DELETE
+//   - staff accounts: employees POST, employees/[id] DELETE, …/password, …/status
+//   - the property: admin/haven PUT, admin/haven/[id] PUT/DELETE, haven/[id] PUT,
+//     haven-commission, haven-listing-status, seasonal-rates, blocked-dates writes,
+//     pricing-calendar writes, booking-settings PATCH, payment-methods writes
+//   - partners/**, partner-*/**, amenity-verifications/**, users, spreadsheet-url
+// Narrowed for a CSR rather than refused: activity-logs GET (own entries only),
+// employees GET (names/role/status, no salary or personal details), and
+// employees/[id] GET/PUT (own record only).
 
 import { getServerSession, type Session } from "next-auth";
 import { NextResponse } from "next/server";
