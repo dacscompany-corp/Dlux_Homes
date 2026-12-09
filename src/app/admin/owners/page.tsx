@@ -1556,7 +1556,7 @@ export default function OwnerDashboard() {
                       <th
                         key={h}
                         className={`px-4 py-3 text-left text-xs uppercase ${
-                          i === 2 ? "hidden sm:table-cell" : i === 3 ? "hidden lg:table-cell" : i === 4 ? "hidden md:table-cell" : ""
+                          i === 2 ? "hidden 2xl:table-cell" : i === 3 ? "hidden lg:table-cell" : i === 4 ? "hidden md:table-cell" : ""
                         }`}
                         style={{ color: "#8a8276", letterSpacing: "0.08em", fontWeight: 400 }}
                       >
@@ -1577,7 +1577,7 @@ export default function OwnerDashboard() {
                         onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}
                       >
                         <td className="px-4 py-3.5">
-                          <span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>{booking.displayId}</span>
+                          <span className="break-all" style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>{booking.displayId}</span>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-2.5">
@@ -1592,7 +1592,10 @@ export default function OwnerDashboard() {
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 hidden sm:table-cell">
+                        {/* Same unit on every row of a single-property site, and
+                            at laptop widths it wrapped to five lines and pushed
+                            Actions off the side — so only on 1536px+. */}
+                        <td className="px-4 py-3.5 hidden 2xl:table-cell">
                           <p className="text-sm" style={{ color: "#5a4a3a" }}>{booking.room}</p>
                         </td>
                         <td className="px-4 py-3.5 hidden lg:table-cell">
@@ -1985,15 +1988,18 @@ export default function OwnerDashboard() {
               </div>
             )}
 
-            {/* Fits the page — no side scroll. Long values (emails, the room
-                name) wrap, the Room column only shows on wide screens (it's the
-                same unit on every row), and action icons wrap to a second line. */}
-            <div className="overflow-x-hidden">
+            {/* Fits the page from 1280px up — no side scroll. Long values (IDs,
+                emails) wrap, the Room column only shows from 1536px (it's the
+                same unit on every row), and action icons wrap to a second line.
+                Below that, with the 256px sidebar the table can be wider than its
+                card: it scrolls sideways rather than clipping, because clipping
+                hid the Actions column — the only way to approve/check in. */}
+            <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
                   <tr style={{ backgroundColor: "#faf7f1", borderBottom: "1px solid #ece5d4" }}>
                     {["Booking ID","Guest","Room","Check-in","Stay Type","Amount","Status","Actions"].map((h,i) => (
-                      <th key={h} className={`px-3 sm:px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em] ${i===0||i===5?"hidden sm:table-cell":i===2?"hidden xl:table-cell":i===3?"hidden lg:table-cell":i===4?"hidden md:table-cell":""}`} style={{ color: "#8B6344" }}>{h}</th>
+                      <th key={h} className={`px-3 sm:px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em] ${i===0||i===5?"hidden sm:table-cell":i===2?"hidden 2xl:table-cell":i===3?"hidden lg:table-cell":i===4?"hidden md:table-cell":""}`} style={{ color: "#8B6344" }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -2012,7 +2018,7 @@ export default function OwnerDashboard() {
                             </div>
                             <div className="min-w-0">
                               <p className="font-medium text-sm break-words" style={{ color: "#1a1a1a" }}>{booking.guest}</p>
-                              <p className="text-xs hidden sm:block" style={{ color: "#8B6344" }}>{booking.email}</p>
+                              <p className="text-xs hidden sm:block break-all" style={{ color: "#8B6344" }}>{booking.email}</p>
                               {/* Phones: the Booking ID and Amount columns are
                                   hidden so the table fits without side-scrolling;
                                   both ride under the name instead. */}
@@ -2021,7 +2027,7 @@ export default function OwnerDashboard() {
                             </div>
                           </div>
                         </td>
-                        <td className="px-4 py-3.5 hidden xl:table-cell"><p className="text-sm break-words" style={{ color: "#5a4a3a" }}>{booking.room}</p></td>
+                        <td className="px-4 py-3.5 hidden 2xl:table-cell"><p className="text-sm break-words" style={{ color: "#5a4a3a" }}>{booking.room}</p></td>
                         <td className="px-4 py-3.5 hidden lg:table-cell"><p className="text-sm" style={{ color: "#5a4a3a" }}>{booking.checkIn}</p></td>
                         <td className="px-4 py-3.5 hidden md:table-cell"><span style={{ fontSize: 12, color: "#8a8276" }}>{booking.stayType}</span></td>
                         <td className="px-4 py-3.5 hidden sm:table-cell"><span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 13, color: "#1f1b16" }}>₱{booking.amount.toLocaleString()}</span></td>
@@ -2587,7 +2593,7 @@ export default function OwnerDashboard() {
                             </div>
                             <div>
                               <p className="font-medium text-sm" style={{ color: "#1a1a1a" }}>{staff.name}</p>
-                              <p className="text-xs font-mono" style={{ color: "#D4BFA0" }}>{staff.id}</p>
+                              <p className="text-xs font-mono break-all" style={{ color: "#D4BFA0" }}>{staff.id}</p>
                             </div>
                           </div>
                         </td>
@@ -2598,7 +2604,7 @@ export default function OwnerDashboard() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-1.5 text-xs mb-1" style={{ color: "#8B6344" }}><Mail className="w-3 h-3" />{staff.email}</div>
+                          <div className="flex items-center gap-1.5 text-xs mb-1" style={{ color: "#8B6344" }}><Mail className="w-3 h-3 flex-shrink-0" /><span className="min-w-0 break-all">{staff.email}</span></div>
                           <div className="flex items-center gap-1.5 text-xs" style={{ color: "#8B6344" }}><Phone className="w-3 h-3" />{staff.phone}</div>
                         </td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#8B6344" }}>{staff.joined}</span></td>

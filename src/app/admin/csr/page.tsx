@@ -752,7 +752,10 @@ export default function CSRDashboard() {
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>
                     </button>
                   </div>
-                  <div className="grid" style={{ gridTemplateColumns: "130px 1.6fr 120px 130px 210px", gap: 16, padding: "12px 24px", background: "#faf7f1", borderBottom: "1px solid #ece5d4", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "#8a8276" }}>
+                  {/* Action was 210px for at most "Approve" + "Reject" (~145px);
+                      the spare width goes to Guest, which truncated names at
+                      laptop widths. Keep header and rows in step. */}
+                  <div className="grid" style={{ gridTemplateColumns: "130px minmax(0,1.6fr) 110px 120px 160px", gap: 16, padding: "12px 24px", background: "#faf7f1", borderBottom: "1px solid #ece5d4", fontSize: 11, letterSpacing: "0.08em", textTransform: "uppercase", color: "#8a8276" }}>
                     <span>Booking ID</span><span>Guest</span><span style={{ textAlign: "right" }}>Amount</span><span>Status</span><span>Action</span>
                   </div>
                   {queue.length === 0 ? (
@@ -760,7 +763,7 @@ export default function CSRDashboard() {
                   ) : queue.map((b) => {
                     const st = statusConfig[b.status] || statusConfig.pending;
                     return (
-                      <div key={b.id} className="grid items-center" style={{ gridTemplateColumns: "130px 1.6fr 120px 130px 210px", gap: 16, padding: "14px 24px", borderBottom: "1px solid #f3eee2", fontSize: 13.5 }}>
+                      <div key={b.id} className="grid items-center" style={{ gridTemplateColumns: "130px minmax(0,1.6fr) 110px 120px 160px", gap: 16, padding: "14px 24px", borderBottom: "1px solid #f3eee2", fontSize: 13.5 }}>
                         <span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>{b.displayId}</span>
                         <div className="flex items-center" style={{ gap: 10, minWidth: 0 }}>
                           <span style={{ width: 26, height: 26, borderRadius: "50%", flex: "none", background: "#e9f2ec", color: "#2f7d55", display: "grid", placeItems: "center", fontFamily: "'Instrument Serif', Georgia, serif", fontSize: 13 }}>{(b.guest[0] || "?").toUpperCase()}</span>
@@ -825,7 +828,7 @@ export default function CSRDashboard() {
                 <table className="w-full">
                   <thead><tr style={{ backgroundColor: "#faf7f1", borderBottom: "1px solid #ece5d4" }}>
                     {["Booking","Guest","Room","Check-in","Amount","Status","Actions"].map((h,i) => (
-                      <th key={h} className={`px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em] ${i===2?"hidden sm:table-cell":i===3?"hidden md:table-cell":""}`} style={{ color: "#8B6344" }}>{h}</th>
+                      <th key={h} className={`px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em] ${i===2?"hidden 2xl:table-cell":i===3?"hidden md:table-cell":""}`} style={{ color: "#8B6344" }}>{h}</th>
                     ))}
                   </tr></thead>
                   <tbody>
@@ -835,7 +838,11 @@ export default function CSRDashboard() {
                         <tr key={b.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                           onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
                           onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
-                          <td className="px-4 py-4"><span className="font-mono text-xs" style={{ color: "#8B6344" }}>{b.displayId}</span></td>
+                          {/* IDs and emails may wrap, and Room (the same unit on
+                              every row) only shows from 1536px: at laptop widths
+                              their unbreakable text pushed Status and Actions
+                              out of view behind a sideways scroll. */}
+                          <td className="px-4 py-4"><span className="font-mono text-xs break-all" style={{ color: "#8B6344" }}>{b.displayId}</span></td>
                           <td className="px-4 py-4">
                             <div className="flex items-center gap-2.5">
                               <div className="w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0" style={{ backgroundColor: "#f9fafb" }}>
@@ -843,11 +850,11 @@ export default function CSRDashboard() {
                               </div>
                               <div>
                                 <p className="font-medium text-sm" style={{ color: "#1a1a1a" }}>{b.guest}</p>
-                                <p className="text-xs" style={{ color: "#8B6344" }}>{b.email}</p>
+                                <p className="text-xs break-all" style={{ color: "#8B6344" }}>{b.email}</p>
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-4 hidden sm:table-cell"><p className="text-sm max-w-36 truncate" style={{ color: "#5a4a3a" }}>{b.room}</p></td>
+                          <td className="px-4 py-4 hidden 2xl:table-cell"><p className="text-sm max-w-36 truncate" style={{ color: "#5a4a3a" }}>{b.room}</p></td>
                           <td className="px-4 py-4 hidden md:table-cell"><p className="text-sm" style={{ color: "#5a4a3a" }}>{b.checkIn}</p></td>
                           <td className="px-4 py-4"><span className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>₱{b.amount.toLocaleString()}</span></td>
                           <td className="px-4 py-4">
@@ -952,7 +959,7 @@ export default function CSRDashboard() {
                 <table className="w-full">
                   <thead><tr style={{ backgroundColor: "#faf7f1", borderBottom: "1px solid #ece5d4" }}>
                     {["Pay ID","Booking","Guest","Amount","Method","Proof Ref","Date","Status","Actions"].map((h) => (
-                      <th key={h} className="px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em]" style={{ color: "#8B6344" }}>{h}</th>
+                      <th key={h} className={`px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em]${h === "Pay ID" ? " hidden 2xl:table-cell" : ""}`} style={{ color: "#8B6344" }}>{h}</th>
                     ))}
                   </tr></thead>
                   <tbody>
@@ -960,8 +967,10 @@ export default function CSRDashboard() {
                       <tr key={p.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
                         onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
-                        <td className="px-4 py-3.5"><span className="font-mono text-xs" style={{ color: "#8B6344" }}>{p.id}</span></td>
-                        <td className="px-4 py-3.5"><span className="font-mono text-xs" style={{ color: "#D4BFA0" }}>{p.booking}</span></td>
+                        {/* Pay ID is an internal UUID — the Booking ID identifies the payment — so it only
+                            shows on 2xl screens; that keeps Verify/Reject on-screen at 1280–1440px. */}
+                        <td className="px-4 py-3.5 hidden 2xl:table-cell"><span className="font-mono text-xs" style={{ color: "#8B6344" }}>{p.id}</span></td>
+                        <td className="px-4 py-3.5"><span className="font-mono text-xs break-all" style={{ color: "#D4BFA0" }}>{p.booking}</span></td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#1a1a1a" }}>{p.guest}</span></td>
                         <td className="px-4 py-3.5"><span className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>₱{p.amount.toLocaleString()}</span></td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#5a4a3a" }}>{p.method}</span></td>

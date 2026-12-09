@@ -254,6 +254,7 @@ export default function MessengerChat() {
           onMouseLeave={() => setHovered(false)}
           aria-label="Chat with D'Lux Homes on Messenger"
           title="Drag to move · swipe sideways to switch edges"
+          className="dlx-chat-tab"
           style={{
             position: "fixed",
             // Anchored to whichever edge it lives on, and mirrored with it: the
@@ -286,7 +287,7 @@ export default function MessengerChat() {
             touchAction: "none",
           }}
         >
-          <IcoMessenger size={22} /> Chat
+          <IcoMessenger size={22} /> <span className="dlx-chat-label">Chat</span>
         </button>
       )}
 
@@ -434,6 +435,15 @@ export default function MessengerChat() {
       <style>{`
         @keyframes dlux-chat-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
         @keyframes dlux-chat-scrim { from { opacity: 0; } to { opacity: 1; } }
+        /* Desktop windows under 1470px leave only a 28-100px gutter beside the
+           1320px content column, so the ~92px labelled tab sat on top of the
+           room page's booking card and the checkout summary. Icon-only there
+           (~45px) it stays inside the card's padding. Phones keep the label:
+           the tab is the only chat entry point on a full-width layout. */
+        @media (min-width: 861px) and (max-width: 1469px) {
+          .dlx-chat-label { display: none; }
+          .dlx-chat-tab { padding: 0 11px !important; }
+        }
       `}</style>
     </>
   );

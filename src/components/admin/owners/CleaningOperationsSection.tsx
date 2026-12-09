@@ -638,9 +638,11 @@ export function CleaningOperationsSection({ initialTab = "tasks", focusBookingRe
         </div>
       )}
 
-      {/* Table — fits its container, no sideways scroll. On narrower screens
-          the lower-priority columns hide; the task panel still shows them. */}
-      <div className="border overflow-hidden" style={{ borderColor: "#ece5d4" }}>
+      {/* Table — fits its container from 1280px up, no sideways scroll. On
+          narrower screens the lower-priority columns hide; the task panel still
+          shows them. Below ~1280 (sidebar + table) it can still be wider than
+          the card, so it scrolls sideways rather than clipping the last columns. */}
+      <div className="border overflow-x-auto" style={{ borderColor: "#ece5d4" }}>
         <table className="w-full text-sm" style={{ borderCollapse: "collapse" }}>
           <thead>
             <tr style={{ backgroundColor: "#FAF7F1", borderBottom: "1px solid #ece5d4" }}>
@@ -681,7 +683,7 @@ export function CleaningOperationsSection({ initialTab = "tasks", focusBookingRe
                     <div className="flex items-start gap-1.5 font-medium break-words" style={{ color: "#1a1a1a" }}>
                       <Building2 className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" style={{ color: "#8a6a2f" }} /><span className="min-w-0">{t.haven}</span>
                     </div>
-                    <div className="text-xs mt-0.5" style={{ color: "#8B6344" }}>{t.booking_id}</div>
+                    <div className="text-xs mt-0.5 break-all" style={{ color: "#8B6344" }}>{t.booking_id}</div>
                   </td>
                   <td className="px-3 py-3">
                     <div className="flex flex-wrap items-center gap-1.5">

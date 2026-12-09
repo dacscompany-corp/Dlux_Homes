@@ -1664,6 +1664,46 @@ function RoomDetailInner({ params }: { params: Promise<{ id: string }> }) {
           @media (max-width: 640px) {
             .rd-wrap { padding: 16px 16px 52px !important; }
           }
+          /* The booking card is pinned while the page scrolls, and once a date,
+             rate and guests are open it runs 850-1,100px tall: taller than
+             every laptop window, which left Reserve below the fold until the
+             guest scrolled to the end of the page. Capped to the window, the
+             card scrolls inside itself and Reserve stays pinned to its bottom
+             edge. Side padding keeps the card's shadow from being cut by the
+             scroll box; the negative margin keeps the card's width. The bottom
+             breathing room sits on the content, not the scroll box: sticky
+             pins inside the box's padding, so padding there would leave a
+             strip where scrolled rows peek out under Reserve. */
+          @media (min-width: 901px) {
+            .rd-book {
+              max-height: calc(100vh - 106px);
+              overflow-y: auto;
+              scrollbar-width: thin;
+              scrollbar-color: #E0CEB2 transparent;
+              padding: 0 14px;
+              margin: 0 -14px;
+            }
+            .rd-book > div { padding-bottom: 18px; }
+            .rd-reserve {
+              position: sticky;
+              bottom: 0;
+              z-index: 2;
+              background: #FFFCF4;
+              padding-bottom: 16px;
+              margin-bottom: -16px;
+            }
+            /* Fades content out as it scrolls under Reserve. When nothing is
+               scrolling it sits over the plain gap above the button, so it
+               doesn't show. */
+            .rd-reserve::before {
+              content: "";
+              position: absolute;
+              left: 0; right: 0; bottom: 100%;
+              height: 20px;
+              background: linear-gradient(rgba(255,252,244,0), #FFFCF4);
+              pointer-events: none;
+            }
+          }
         `}</style>
         <div className="rd-grid" style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: 32, alignItems: "start" }}>
           {/* LEFT — carousel + all scrollable content */}
@@ -1845,7 +1885,10 @@ function RoomDetailInner({ params }: { params: Promise<{ id: string }> }) {
           <aside id="book" className="rd-book" style={{ position: "sticky", top: 90 }}>
             <style>{`.bk-opt{transition:border-color .18s ease,background .18s ease}.bk-opt:hover{border-color:#B07848 !important}`}</style>
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-              <div style={{ background: "#FFFCF4", border: "1px solid #E0CEB2", borderRadius: 24, boxShadow: "0 4px 16px rgba(31,22,14,.06),0 12px 32px rgba(31,22,14,.08)", overflow: "hidden" }}>
+              {/* overflow: clip, not hidden: "hidden" makes the card its own
+                  scroll container, and Reserve's sticky bottom would then pin
+                  to the card instead of the scrolling .rd-book around it. */}
+              <div style={{ background: "#FFFCF4", border: "1px solid #E0CEB2", borderRadius: 24, boxShadow: "0 4px 16px rgba(31,22,14,.06),0 12px 32px rgba(31,22,14,.08)", overflow: "clip" }}>
 
                 {/* price header */}
                 <div style={{ padding: "22px 24px 18px", display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, borderBottom: "1px solid #EFE4CE" }}>
@@ -2114,8 +2157,8 @@ function RoomDetailInner({ params }: { params: Promise<{ id: string }> }) {
                     </div>
                   )}
 
-                  {/* reserve */}
-                  <div>
+                  {/* reserve — pinned to the card's bottom edge on desktop (.rd-reserve) */}
+                  <div className="rd-reserve">
                     <button onClick={handleReserve} disabled={!canProceed} style={{ display: "flex", width: "100%", alignItems: "center", justifyContent: "center", gap: 8, padding: "15px 24px", borderRadius: 999, fontSize: 15, fontWeight: 600, fontFamily: "inherit", border: "none", cursor: canProceed ? "pointer" : "not-allowed", background: canProceed ? "#B07848" : "#E4D7BE", color: canProceed ? "#fff" : "#9B8B73", boxShadow: canProceed ? "0 4px 14px rgba(176,120,72,.28)" : "none" }}>
                       {canProceed ? "Reserve your stay" : !date ? "Pick a date to continue" : "Choose how you'd like to stay"}
                       {canProceed && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><line x1="5" y1="12" x2="19" y2="12" /><polyline points="12 5 19 12 12 19" /></svg>}

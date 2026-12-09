@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, Suspense } from "react";
+import { useState, useRef, useEffect, useCallback, Suspense } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import Image from "next/image";
@@ -1249,6 +1249,23 @@ function CheckoutInner() {
     </div>
   );
 
+  // The sidebar (summary + pay-now) is pinned while the form scrolls. It runs
+  // ~660px+, so on most laptops a plain `top: 92` pin would hold the pay-now
+  // amount below the window's bottom edge. Pin it by whichever edge fits: at
+  // the top when the window is tall enough, otherwise with its bottom 16px off
+  // the window's bottom — it scrolls with the page until pay-now is fully in
+  // view, then holds. Re-measured when its contents or the window change.
+  const [asideTop, setAsideTop] = useState(92);
+  const asideInnerRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const fit = () => setAsideTop(Math.min(92, window.innerHeight - el.offsetHeight - 16));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    window.addEventListener("resize", fit);
+    return () => { ro.disconnect(); window.removeEventListener("resize", fit); };
+  }, []);
+
   // Gate: while the session is still resolving, don't render the form yet.
   if (authStatus === "loading") {
     return (
@@ -2164,8 +2181,11 @@ function CheckoutInner() {
           </div>
 
           {/* RIGHT SIDEBAR — stay summary + pay-now hero */}
-          <aside className="co-aside" style={{ minWidth: 0 }}>
-            <div className="co-aside-inner" style={{ position: "sticky", top: 92, display: "flex", flexDirection: "column", gap: 16 }}>
+          {/* alignSelf stretch: the grid is align-items:start, which sized this
+              aside to exactly its content and left the sticky child no room to
+              travel — so it never pinned. Stretched to the row, it can. */}
+          <aside className="co-aside" style={{ minWidth: 0, alignSelf: "stretch" }}>
+            <div ref={asideInnerRef} className="co-aside-inner" style={{ position: "sticky", top: asideTop, display: "flex", flexDirection: "column", gap: 16 }}>
 
               {/* stay summary card */}
               <div className="co-sum" style={{ background: "#FFFCF4", borderRadius: 20, padding: 22, border: "1px solid #E0CEB2", boxShadow: "0 1px 2px rgba(31,22,14,.04), 0 2px 8px rgba(31,22,14,.04)" }}>
