@@ -159,9 +159,12 @@ export default function TeamChat({
 
   const openNeeds = useMemo(() => messages.filter((m) => m.tag === "need" && !m.resolved_at).reverse(), [messages]);
 
-  const endRef = useRef<HTMLDivElement | null>(null);
+  // Scroll only the message list — scrollIntoView also scrolled the whole page,
+  // yanking the dashboard down to the chat every time a poll brought a message.
+  const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    if (view === "all") endRef.current?.scrollIntoView({ block: "end" });
+    const el = listRef.current;
+    if (el && view === "all") el.scrollTop = el.scrollHeight;
   }, [messages.length, view]);
 
   const submit = async () => {
@@ -238,7 +241,7 @@ export default function TeamChat({
   };
 
   const needsPanel = (
-    <div className="flex flex-col min-h-0" style={{ background: "#ffffff" }}>
+    <div className="flex flex-col flex-1 min-h-0" style={{ background: "#ffffff" }}>
       <div className="px-4 py-3 border-b flex items-center justify-between" style={{ borderColor: "#ece5d4" }}>
         <span style={{ fontSize: fs, fontWeight: 600, color: "#1f1b16" }}>{t.openNeedsTitle}</span>
         <span style={{ minWidth: 22, height: 22, padding: "0 7px", borderRadius: 11, background: openNeeds.length ? "#ea580c" : "#e8e1d2", color: openNeeds.length ? "#fff" : "#6b6358", fontSize: 12, fontWeight: 700, display: "grid", placeItems: "center" }}>{openNeeds.length}</span>
@@ -297,7 +300,7 @@ export default function TeamChat({
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] min-h-0">
         {/* Messages */}
         <div className={`flex-col min-h-0 ${view === "needs" ? "hidden lg:flex" : "flex"}`}>
-          <div className="overflow-y-auto px-4 py-4 space-y-2" style={{ background: "#FAF7F1", height: big ? "min(60dvh, 560px)" : height }} aria-live="polite">
+          <div ref={listRef} className="overflow-y-auto px-4 py-4 space-y-2" style={{ background: "#FAF7F1", height: big ? "min(60dvh, 560px)" : height }} aria-live="polite">
             {isLoading ? (
               <p style={{ fontSize: fs - 1, color: "#8B6344" }}>{t.loading}</p>
             ) : isError ? (
@@ -346,7 +349,6 @@ export default function TeamChat({
                 </div>
               );
             })}
-            <div ref={endRef} />
           </div>
 
           {/* Composer */}
@@ -392,7 +394,10 @@ export default function TeamChat({
         </div>
 
         {/* Open needs — side panel on wide screens, its own view on narrow ones */}
-        <div className={`lg:border-l min-h-0 ${view === "needs" ? "block" : "hidden lg:block"}`} style={{ borderColor: "#ece5d4", maxHeight: big ? undefined : height + 170 }}>
+        {/* Fixed height on wide screens so the list scrolls inside the panel
+            instead of stretching past the chat. */}
+        <div className={`lg:border-l min-h-0 flex-col ${view === "needs" ? "flex" : "hidden lg:flex"} ${big ? "" : "lg:h-[var(--needs-h)]"}`}
+          style={{ borderColor: "#ece5d4", ["--needs-h" as string]: `${height + 150}px` }}>
           {needsPanel}
         </div>
       </div>

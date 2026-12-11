@@ -56,9 +56,12 @@ export default function StaffChatThread({
   const [send, { isLoading: sending }] = useSendStaffMessageMutation();
   const [draft, setDraft] = useState("");
 
-  const endRef = useRef<HTMLDivElement | null>(null);
+  // Scroll only the message list — scrollIntoView also scrolled the page,
+  // pulling the whole dashboard down whenever a poll brought a new message.
+  const listRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, conversationId]);
 
   const submit = async () => {
@@ -99,7 +102,7 @@ export default function StaffChatThread({
 
   return (
     <div className={`flex flex-col min-h-0 ${className ?? ""}`}>
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2" style={{ backgroundColor: "#FAF7F1" }} aria-live="polite">
+      <div ref={listRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-2" style={{ backgroundColor: "#FAF7F1" }} aria-live="polite">
         {isLoading && conversationId ? (
           <p className="text-sm" style={{ color: "#8B6344" }}>Loading messages…</p>
         ) : isError ? (
@@ -146,7 +149,6 @@ export default function StaffChatThread({
             );
           })
         )}
-        <div ref={endRef} />
       </div>
 
       <form className="flex items-end gap-2 border-t p-3" style={{ borderColor: "#ece5d4", backgroundColor: "#ffffff" }}
