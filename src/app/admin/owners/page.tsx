@@ -23,6 +23,7 @@ import { useGetReviewsQuery } from "@/redux/api/reviewsApi";
 import { MIN_PASSWORD_LENGTH as MIN_STAFF_PASSWORD_LENGTH } from "@/lib/staff-accounts";
 import { useGetReportsQuery, useSubmitReportMutation, useUpdateReportAssignmentMutation, useUpdateReportStatusMutation } from "@/redux/api/reportApi";
 import OfficeStaffInbox from "@/components/admin/messages/OfficeStaffInbox";
+import TeamChat from "@/components/admin/messages/TeamChat";
 import NotificationBell, { bookingRefFrom, sameBookingRef } from "@/components/admin/NotificationBell";
 import GuestInquiriesPanel from "@/components/admin/GuestInquiriesPanel";
 import RealtimeAlerts, { GUEST_INQUIRY_TYPE } from "@/components/admin/RealtimeAlerts";
@@ -164,7 +165,7 @@ export default function OwnerDashboard() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [activeNav, setActiveNav] = useState("Overview");
   const [propertyTab, setPropertyTab] = useState<"havens"|"maintenance"|"cleaning">("havens");
-  const [commTab, setCommTab]         = useState<"inquiries"|"reviews"|"messages"|"guest">("inquiries");
+  const [commTab, setCommTab]         = useState<"inquiries"|"reviews"|"messages"|"team"|"guest">("inquiries");
   const [systemTab, setSystemTab]     = useState<"settings"|"logs"|"account">("settings");
   const [overviewTab, setOverviewTab] = useState<"dashboard"|"analytics">("dashboard");
   const [bookingsTab, setBookingsTab] = useState<"list"|"calendar"|"blocked">("list");
@@ -2518,7 +2519,7 @@ export default function OwnerDashboard() {
 
           {/* ── Communication ── */}
           {activeNav === "Communication" && (<>
-            {tabBar([{ id: "inquiries", label: "Guest Inquiries", icon: MessageSquare }, { id: "guest", label: "Guest Assistance", icon: Headphones }, { id: "reviews", label: "Reviews & Feedback", icon: Star }, { id: "messages", label: "Internal Messages", icon: MessageSquare }], commTab, (id) => setCommTab(id as typeof commTab))}
+            {tabBar([{ id: "inquiries", label: "Guest Inquiries", icon: MessageSquare }, { id: "guest", label: "Guest Assistance", icon: Headphones }, { id: "reviews", label: "Reviews & Feedback", icon: Star }, { id: "team", label: "Team Chat", icon: Users }, { id: "messages", label: "Internal Messages", icon: MessageSquare }], commTab, (id) => setCommTab(id as typeof commTab))}
             {commTab === "inquiries" && <div className="max-w-3xl"><GuestInquiriesPanel /></div>}
             {commTab === "guest" && <GuestAssistanceSection />}
 
@@ -2547,6 +2548,8 @@ export default function OwnerDashboard() {
 
             {/* Chat with cleaners — the same shared office inbox CSR uses. */}
             {commTab === "messages" && <OfficeStaffInbox />}
+            {/* Team Chat — the channel every cleaner and the office share (supplies, stock, coordination). */}
+            {commTab === "team" && <TeamChat />}
           </>)}
 
           {/* ── Team ── */}

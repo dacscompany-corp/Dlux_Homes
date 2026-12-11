@@ -22,7 +22,8 @@ import ImageThumb from "@/components/ImageThumb";
 import { useGetHavensQuery } from "@/redux/api/roomApi";
 import { useGetReportsQuery, useSubmitReportMutation } from "@/redux/api/reportApi";
 import { useGetNotificationsQuery, useUpdateNotificationsMutation, type Notification } from "@/redux/api/notificationsApi";
-import { useGetStaffThreadsQuery } from "@/redux/api/messagesApi";
+import { useGetStaffThreadsQuery, useGetTeamChatSummaryQuery } from "@/redux/api/messagesApi";
+import TeamChat from "@/components/admin/messages/TeamChat";
 import StaffChatThread from "@/components/admin/messages/StaffChatThread";
 import {
   useGetCleaningTasksQuery,
@@ -72,6 +73,7 @@ const navItems: Array<
   ] },
   { icon: Package,         label: "Room Stock" },
   { icon: CalendarDays,    label: "My Schedule" },
+  { icon: Users,           label: "Team Chat" },
   { icon: MessageSquare,   label: "Messages" },
   { icon: LifeBuoy,        label: "Support", children: [
     { icon: BookOpen,      label: "User Guide" },
@@ -372,6 +374,9 @@ export default function CleanerDesktopPortal() {
   // gets the whole office list back, and must not land in someone else's chat.
   const officeThread = staffThreads.find((t) => t.cleaner_id === cleanerId) ?? null;
   const unreadOfficeMessages = officeThread?.unread_count ?? 0;
+  // Team Chat (all cleaners + office) — unread count for the nav badge.
+  const { data: teamSummary } = useGetTeamChatSummaryQuery(undefined, { skip: !cleanerId, pollingInterval: 30000 });
+  const teamUnread = teamSummary?.unread_count ?? 0;
 
   // Start and Complete show their result immediately (RTK's optimistic
   // update) and roll it back if the server refuses — so a failed request never
@@ -404,6 +409,7 @@ export default function CleanerDesktopPortal() {
   const openNotification = (n: Notification) => {
     if (!n.read) markNotificationsRead({ notificationIds: [n.id], markAs: "read" });
     if (n.rawType === "staff_message") { setActiveNav("Messages"); return; }
+    if (n.rawType === "team_message") { setActiveNav("Team Chat"); return; }
 
     const ref = bookingRefFrom(n);
     const target = ref ? assignments.find((a) => sameBookingRef(a.floor, ref)) : undefined;
@@ -651,13 +657,16 @@ export default function CleanerDesktopPortal() {
                   onMouseLeave={(e) => { if (!isActive) (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"; }}>
                   <Icon className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={isActive ? 2 : 1.5} style={{ color: isActive ? "#D4A96A" : "#8C7660" }} />
                   {item.label}
-                  {item.label === "Messages" && unreadOfficeMessages > 0 ? (
-                    <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center"
-                      title={`${unreadOfficeMessages} unread message${unreadOfficeMessages === 1 ? "" : "s"}`}
-                      style={{ backgroundColor: "#D4A96A", color: "#1f1b16" }}>
-                      {unreadOfficeMessages}
-                    </span>
-                  ) : isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#D4A96A" }} />}
+                  {(() => {
+                    const badge = item.label === "Messages" ? unreadOfficeMessages : item.label === "Team Chat" ? teamUnread : 0;
+                    return badge > 0 ? (
+                      <span className="ml-auto min-w-5 h-5 px-1.5 rounded-full text-[11px] font-bold flex items-center justify-center"
+                        title={`${badge} unread message${badge === 1 ? "" : "s"}`}
+                        style={{ backgroundColor: "#D4A96A", color: "#1f1b16" }}>
+                        {badge}
+                      </span>
+                    ) : isActive ? <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#D4A96A" }} /> : null;
+                  })()}
                 </button>
               );
             }
@@ -1555,6 +1564,17 @@ export default function CleanerDesktopPortal() {
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {/* ── Team Chat — every cleaner + the office in one room ── */}
+          {activeNav === "Team Chat" && (
+            <div>
+              <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16", marginBottom: 4 }}>Team Chat</h2>
+              <p className="text-sm mb-4" style={{ color: "#8B6344" }}>
+                Talk with the other cleaners and the office — tell everyone what the unit needs, post stock updates, and mark needs handled once sorted.
+              </p>
+              <TeamChat lang={checklistLang === "tl" ? "tl" : "en"} onOpenStock={() => setActiveNav("Room Stock")} />
             </div>
           )}
 

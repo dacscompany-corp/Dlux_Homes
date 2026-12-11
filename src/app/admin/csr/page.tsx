@@ -15,8 +15,11 @@ import { useGetBookingPaymentsQuery, useUpdateBookingPaymentMutation } from "@/r
 import { useGetActivityLogsQuery } from "@/redux/api/activityLogApi";
 import { useGetCleaningTasksQuery } from "@/redux/api/cleanersApi";
 import { useGetNotificationsQuery, useUpdateNotificationsMutation, useGetGuestInquiriesQuery } from "@/redux/api/notificationsApi";
-import { useGetStaffThreadsQuery } from "@/redux/api/messagesApi";
+import { useGetStaffThreadsQuery, useGetTeamChatSummaryQuery } from "@/redux/api/messagesApi";
 import OfficeStaffInbox from "@/components/admin/messages/OfficeStaffInbox";
+import TeamChat from "@/components/admin/messages/TeamChat";
+import { RoomStockAdmin } from "@/components/admin/owners/RoomStockAdmin";
+import { useGetRestockRequestsQuery } from "@/redux/api/cleanersApi";
 import GuestInquiriesPanel from "@/components/admin/GuestInquiriesPanel";
 import StaffAccountPanel from "@/components/admin/cleaners/StaffAccountPanel";
 import RealtimeAlerts, { GUEST_INQUIRY_TYPE } from "@/components/admin/RealtimeAlerts";
@@ -34,7 +37,7 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   LayoutDashboard, CalendarDays, MessageSquare, Bell,
   Menu, X, LogOut, Check, XCircle, Eye, UserCheck, UserMinus,
-  Clock, Sun, Users, ChevronDown, CreditCard, Package, Wrench,
+  Clock, Users, ChevronDown, CreditCard, Package, Wrench,
   BarChart2, MapPin, Plus, FileText, AlertCircle,
   Mail, Shield, PhilippinePeso, CheckCircle2, Trash2,
   Pencil, ImageIcon, MessageCircleQuestion,
@@ -61,6 +64,7 @@ const navItems = [
 
 const statusConfig: Record<string, { label: string; color: string; bg: string; dot: string }> = {
   pending:       { label: "Pending",     color: "#92400e", bg: "#fef3c7", dot: "#f59e0b" },
+  cancelled:     { label: "Cancelled",  color: "#6b7280", bg: "#f3f4f6", dot: "#9ca3af" },
   "awaiting-payment": { label: "Awaiting Payment", color: "#9a3412", bg: "#ffedd5", dot: "#f97316" },
   "down-paid":   { label: "Down Paid",   color: "#3730a3", bg: "#e0e7ff", dot: "#6366f1" },
   confirmed:     { label: "Confirmed",   color: "#B07848", bg: "#F7F0E3", dot: "#B07848" },
@@ -86,8 +90,23 @@ export default function CSRDashboard() {
   const [activeNav, setActiveNav] = useState("Overview");
   const [bkTab, setBkTab] = useState<"all" | "calendar">("all");
   const [payTab, setPayTab] = useState<"payments" | "deposits" | "discounts" | "promotions">("payments");
-  const [opsTab, setOpsTab] = useState<"deliverables" | "cleaning" | "inventory">("deliverables");
+  const [opsTab, setOpsTab] = useState<"deliverables" | "cleaning" | "roomstock" | "inventory">("deliverables");
+  const [msgTab, setMsgTab] = useState<"team" | "private">("team");
+  const [cleanFilter, setCleanFilter] = useState<"open" | "all">("open");
   const [filterStatus, setFilterStatus] = useState("all");
+
+  // Live clock for the header (Manila time — the property's timezone). Was a
+  // hardcoded "10:09" next to a made-up "29° · Sunny" weather chip.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    setNow(new Date());
+    const t = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+
+  // Booking calendar month (was hardcoded to April 2026).
+  const [calMonth, setCalMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [calSelected, setCalSelected] = useState<number | null>(null);
 
   // Sub-tab bar (design: active = ink, inactive = outlined)
   const SubTabs = ({ tabs, active, onPick }: { tabs: { id: string; label: string }[]; active: string; onPick: (id: string) => void }) => (
@@ -148,6 +167,7 @@ export default function CSRDashboard() {
     checkIn: b.check_in_date ? new Date(String(b.check_in_date)).toLocaleDateString() : "—",
     stayType: b.check_in_time && b.check_out_time ? `${b.check_in_time}–${b.check_out_time}` : "Stay",
     amount: Number(b.total_amount ?? b.down_payment ?? 0),
+    downPayment: Number(b.down_payment ?? 0),
     remaining: Number(b.remaining_balance ?? 0),
     deposit: Number(b.security_deposit ?? 0),         // stored at booking time; the server splits on this
     paymentStatus: String(b.payment_status ?? ""),
@@ -155,6 +175,8 @@ export default function CSRDashboard() {
     email: String(b.guest_email ?? ""),
     rawCheckIn: b.check_in_date,
     rawCheckOut: b.check_out_date,
+    checkInTime: String(b.check_in_time ?? ""),
+    checkOutTime: String(b.check_out_time ?? ""),
   }));
 
   const setStatus = async (id: string, status: string, okMsg: string, rejection_reason?: string) => {
@@ -164,14 +186,14 @@ export default function CSRDashboard() {
     } catch { toast.error("Action failed. Please try again."); }
   };
   // Two-step approval: 1) approve the down payment, 2) approve the booking.
-  const [approval, setApproval] = useState<{ open: boolean; step: 1 | 2; id: string; displayId: string; guest: string; amount: number; busy: boolean }>(
-    { open: false, step: 1, id: "", displayId: "", guest: "", amount: 0, busy: false }
+  const [approval, setApproval] = useState<{ open: boolean; step: 1 | 2; id: string; displayId: string; guest: string; amount: number; downPayment: number; busy: boolean }>(
+    { open: false, step: 1, id: "", displayId: "", guest: "", amount: 0, downPayment: 0, busy: false }
   );
-  const openApproval = (b: { id: string; displayId: string; guest: string; amount: number }) =>
-    setApproval({ open: true, step: 1, id: b.id, displayId: b.displayId, guest: b.guest, amount: b.amount, busy: false });
+  const openApproval = (b: { id: string; displayId: string; guest: string; amount: number; downPayment: number }) =>
+    setApproval({ open: true, step: 1, id: b.id, displayId: b.displayId, guest: b.guest, amount: b.amount, downPayment: b.downPayment, busy: false });
   // Resume a down-paid booking straight at step 2 (down payment already approved).
-  const openApprovalFinal = (b: { id: string; displayId: string; guest: string; amount: number }) =>
-    setApproval({ open: true, step: 2, id: b.id, displayId: b.displayId, guest: b.guest, amount: b.amount, busy: false });
+  const openApprovalFinal = (b: { id: string; displayId: string; guest: string; amount: number; downPayment: number }) =>
+    setApproval({ open: true, step: 2, id: b.id, displayId: b.displayId, guest: b.guest, amount: b.amount, downPayment: b.downPayment, busy: false });
   const approveDownStep = async () => {
     setApproval((a) => ({ ...a, busy: true }));
     try {
@@ -185,7 +207,7 @@ export default function CSRDashboard() {
     try {
       await updateBookingStatus({ id: approval.id, status: "approved" }).unwrap();
       toast.success("Booking approved");
-      setApproval({ open: false, step: 1, id: "", displayId: "", guest: "", amount: 0, busy: false });
+      setApproval({ open: false, step: 1, id: "", displayId: "", guest: "", amount: 0, downPayment: 0, busy: false });
     } catch { toast.error("Could not approve booking"); setApproval((a) => ({ ...a, busy: false })); }
   };
   const rejectBooking   = (id: string) => setRejectModal({ open: true, id, reason: "" });
@@ -328,18 +350,28 @@ export default function CSRDashboard() {
   const [updateBookingPayment, { isLoading: paymentUpdating }] = useUpdateBookingPaymentMutation();
   const normalizePaymentStatus = (s: string) =>
     s.startsWith("approved") ? "verified" : s.startsWith("rejected") ? "rejected" : s.startsWith("pending") ? "pending" : s;
-  const payments = toRows(paymentsData).map((p) => ({
+  const payments = toRows(paymentsData).map((p) => {
+    const rawStatus = String(p.payment_status ?? "");
+    const total = Number(p.total_amount ?? 0);
+    const down = Number(p.down_payment ?? 0);
+    // A down-payment submission is for the down payment, not the whole stay —
+    // showing total_amount made every pending proof look like a full payment.
+    const isDown = rawStatus.includes("down") || (!rawStatus.includes("full") && down > 0 && down < total);
+    return {
     id: String(p.id ?? ""),
     booking: String(p.booking_id ?? "—"),
     guest: `${p.guest_first_name ?? ""} ${p.guest_last_name ?? ""}`.trim() || "Guest",
-    amount: Number(p.total_amount ?? p.down_payment ?? 0),
+    amount: isDown ? down : total,
+    total,
+    kind: isDown ? "Down payment" : "Full payment",
     method: String(p.payment_method ?? "—"),
     proof: p.payment_proof_url ? "View proof" : "—",
     proofUrl: String(p.payment_proof_url ?? ""),
     rawStatus: String(p.payment_status ?? ""),
     status: normalizePaymentStatus(String(p.payment_status ?? "pending")),
     date: p.created_at ? new Date(String(p.created_at)).toLocaleDateString() : "—",
-  }));
+    };
+  });
   // The DB constraint requires approved_down_payment / approved_full_payment, not a bare "approved".
   const verifyPayment = async (id: string, rawStatus: string) => {
     const target = rawStatus.includes("full") ? "approved_full_payment" : "approved_down_payment";
@@ -498,6 +530,9 @@ export default function CSRDashboard() {
   const notifications = notifList.map((n) => {
     const raw = (n.rawType ?? "").toLowerCase();
     const type = raw.includes("inquiry") ? "inquiry"
+      : raw === "team_message" ? "team"
+      : raw === "staff_message" ? "message"
+      : raw.includes("restock") || raw.includes("stock") ? "stock"
       : raw.includes("payment") ? "payment"
       : raw.includes("clean") ? "cleaning"
       : raw.includes("report") || raw.includes("issue") ? "issue"
@@ -511,22 +546,63 @@ export default function CSRDashboard() {
   // unread count on the dashboard keeps up without opening Messages.
   const { data: staffThreads = [] } = useGetStaffThreadsQuery(undefined, { skip: !csrUserId, pollingInterval: 30000 });
   const unreadStaffMessages = staffThreads.reduce((n, t) => n + t.unread_count, 0);
+  // Team Chat (all cleaners + office) — unread + open "need" posts for badges.
+  const { data: teamSummary } = useGetTeamChatSummaryQuery(undefined, { skip: !csrUserId, pollingInterval: 30000 });
+  const teamUnread = teamSummary?.unread_count ?? 0;
+  const teamOpenNeeds = teamSummary?.open_needs ?? 0;
+  // Cleaners' Room Stock requests waiting on the office.
+  const { data: restockReqs = [] } = useGetRestockRequestsQuery(undefined, { skip: !csrUserId, pollingInterval: 60000 });
+  const openRestock = restockReqs.filter((r) => r.status !== "completed").length;
 
-  // Calendar — mark days with check-ins / check-outs this month from live bookings
-  const calNow = new Date();
-  const dayHasEvent = (day: number, field: string) =>
-    rawBookings.some((b) => { const v = b[field]; if (!v) return false; const dt = new Date(String(v)); return dt.getDate() === day && dt.getMonth() === calNow.getMonth() && dt.getFullYear() === calNow.getFullYear(); });
-  const calendarData = Array.from({ length: 31 }, (_, i) => ({ day: i + 1, event: dayHasEvent(i + 1, "check_in_date") ? "check-in" : dayHasEvent(i + 1, "check_out_date") ? "check-out" : null }));
+  // Calendar — check-ins / check-outs for the month being viewed, from live
+  // bookings (rejected/cancelled stays don't occupy the unit, so they're left out).
+  const calY = calMonth.getFullYear();
+  const calM = calMonth.getMonth();
+  const daysInMonth = new Date(calY, calM + 1, 0).getDate();
+  const calOffset = new Date(calY, calM, 1).getDay();
+  const liveBookings = bookings.filter((b) => b.status !== "rejected" && b.status !== "cancelled");
+  const onDay = (v: unknown, day: number) => {
+    if (!v) return false;
+    const dt = new Date(String(v));
+    return dt.getDate() === day && dt.getMonth() === calM && dt.getFullYear() === calY;
+  };
+  const calendarData = Array.from({ length: daysInMonth }, (_, i) => {
+    const day = i + 1;
+    const ins = liveBookings.filter((b) => onDay(b.rawCheckIn, day));
+    const outs = liveBookings.filter((b) => onDay(b.rawCheckOut, day));
+    return { day, ins, outs };
+  });
+  const isToday = (day: number) => { const t = new Date(); return t.getDate() === day && t.getMonth() === calM && t.getFullYear() === calY; };
 
   // Cleaners — live cleaning tasks (from booking_cleaning)
+  const CLEANING_LABEL: Record<string, { label: string; fg: string; bg: string }> = {
+    pending:               { label: "Unassigned",          fg: "#92400e", bg: "#fef3c7" },
+    assigned:              { label: "Assigned",            fg: "#1e40af", bg: "#dbeafe" },
+    "in-progress":         { label: "In progress",         fg: "#8a6a2f", bg: "#F7F0E3" },
+    "awaiting-inspection": { label: "Awaiting inspection", fg: "#5b21b6", bg: "#ede9fe" },
+    ready:                 { label: "Ready",               fg: "#065f46", bg: "#d1fae5" },
+    cleaned:               { label: "Cleaned",             fg: "#065f46", bg: "#d1fae5" },
+    inspected:             { label: "Inspected",           fg: "#065f46", bg: "#d1fae5" },
+  };
+  const DONE_CLEANING = new Set(["ready", "cleaned", "inspected"]);
   const { data: cleaningTasksData } = useGetCleaningTasksQuery();
-  const cleanerAssignments = toRows(cleaningTasksData).map((t) => ({
-    id: String(t.cleaning_id ?? ""),
-    cleaner: `${t.cleaner_first_name ?? ""} ${t.cleaner_last_name ?? ""}`.trim() || "Unassigned",
-    haven: String(t.haven ?? "—"),
-    time: t.check_in_time && t.check_out_time ? `${t.check_in_time}–${t.check_out_time}` : "—",
-    status: String(t.cleaning_status ?? "pending"),
-  }));
+  const cleanerAssignments = toRows(cleaningTasksData).map((t) => {
+    // When the room is due: the scheduled slot if set, else the guest's checkout.
+    const due = t.scheduled_for ? new Date(String(t.scheduled_for)) : t.check_out_date ? new Date(String(t.check_out_date)) : null;
+    return {
+      id: String(t.cleaning_id ?? ""),
+      booking: String(t.booking_id ?? ""),
+      cleaner: `${t.cleaner_first_name ?? ""} ${t.cleaner_last_name ?? ""}`.trim() || "Unassigned",
+      haven: String(t.haven ?? "—"),
+      guest: `${t.guest_first_name ?? ""} ${t.guest_last_name ?? ""}`.trim(),
+      due,
+      dueLabel: due
+        ? `${due.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${t.scheduled_for ? ` · ${due.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : t.check_out_time ? ` · after ${t.check_out_time} checkout` : ""}`
+        : "—",
+      status: String(t.cleaning_status ?? "pending"),
+      openIssues: Number(t.open_issue_count ?? 0),
+    };
+  });
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "#ffffff", zoom: "1.1" }}>
@@ -570,9 +646,16 @@ export default function CSRDashboard() {
               >
                 <Icon className="w-[18px] h-[18px] flex-shrink-0" strokeWidth={isActive ? 2 : 1.5} style={{ color: isActive ? "#5cc08c" : "rgba(250,247,241,0.45)" }} />
                 {item.label}
-                {item.label === "Guest Inquiries" && newInquiries > 0 ? (
-                  <span className="ml-auto" style={{ minWidth: 20, height: 20, padding: "0 6px", borderRadius: 10, background: "#ea580c", color: "#fff", fontSize: 11, fontWeight: 700, display: "grid", placeItems: "center" }}>{newInquiries}</span>
-                ) : isActive && <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#5cc08c" }} />}
+                {(() => {
+                  const badge = item.label === "Guest Inquiries" ? newInquiries
+                    : item.label === "Messages" ? unreadStaffMessages + teamUnread
+                    : item.label === "Operations" ? openRestock
+                    : 0;
+                  return badge > 0 ? (
+                    <span className="ml-auto" title={item.label === "Operations" ? "Open supply requests from cleaners" : undefined}
+                      style={{ minWidth: 20, height: 20, padding: "0 6px", borderRadius: 10, background: item.label === "Messages" ? "#2f9e6b" : "#ea580c", color: "#fff", fontSize: 11, fontWeight: 700, display: "grid", placeItems: "center" }}>{badge}</span>
+                  ) : isActive ? <span className="ml-auto w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#5cc08c" }} /> : null;
+                })()}
               </button>
             );
           })}
@@ -616,20 +699,22 @@ export default function CSRDashboard() {
           </div>
           <div className="flex items-center" style={{ gap: 6 }}>
             <div className="hidden md:flex items-center" style={{ gap: 6 }}>
-              <div className="flex items-center gap-1.5" style={{ padding: "8px 12px", border: "1px solid #ece5d4", fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>
-                <Clock className="w-3.5 h-3.5" />
-                <span>10:09</span>
+              <div className="flex items-center gap-1.5" title="Manila time" style={{ padding: "8px 12px", border: "1px solid #ece5d4", fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>
+                <CalendarDays className="w-3.5 h-3.5" />
+                <span>{now ? now.toLocaleDateString("en-US", { timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric" }) : "—"}</span>
               </div>
-              <div className="flex items-center gap-1.5" style={{ padding: "8px 12px", border: "1px solid #ece5d4", fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>
-                <Sun className="w-3.5 h-3.5" style={{ color: "#d49b73" }} />
-                <span>29° · Sunny</span>
+              <div className="flex items-center gap-1.5" title="Manila time" style={{ padding: "8px 12px", border: "1px solid #ece5d4", fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358" }}>
+                <Clock className="w-3.5 h-3.5" />
+                <span>{now ? now.toLocaleTimeString("en-US", { timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit" }) : "—"}</span>
               </div>
             </div>
             <span style={{ width: 1, height: 24, background: "#e8e1d2", margin: "0 8px" }} />
             <button onClick={() => setActiveNav("Notifications")} title="Notifications" className="relative p-2.5 rounded-lg cursor-pointer transition-colors" style={{ color: "#6b6358" }}
               onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#f3eee2"} onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
               <Bell className="w-[18px] h-[18px]" />
-              <span style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", background: "#2f9e6b", color: "#faf7f1", fontSize: 10, fontWeight: 500, display: "grid", placeItems: "center", borderRadius: 8, border: "2px solid #fff", fontFamily: "'Geist Mono', ui-monospace, monospace" }}>{notifications.filter(n=>!n.read).length}</span>
+              {notifications.some((n) => !n.read) && (
+                <span style={{ position: "absolute", top: 4, right: 4, minWidth: 16, height: 16, padding: "0 4px", background: "#2f9e6b", color: "#faf7f1", fontSize: 10, fontWeight: 500, display: "grid", placeItems: "center", borderRadius: 8, border: "2px solid #fff", fontFamily: "'Geist Mono', ui-monospace, monospace" }}>{notifications.filter(n=>!n.read).length}</span>
+              )}
             </button>
             <button type="button" onClick={() => setActiveNav("Profile")} title="Profile & settings" className="flex items-center gap-2.5 rounded-lg cursor-pointer transition-colors" style={{ padding: "6px 12px 6px 6px", background: "transparent", border: 0 }}
               onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#f3eee2"} onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
@@ -647,8 +732,9 @@ export default function CSRDashboard() {
           {/* ── Dashboard ── */}
           {activeNav === "Overview" && (() => {
             const paymentsToVerify = payments.filter((p) => p.status === "pending").length;
-            const unreadMessages = unreadStaffMessages;
+            const unreadMessages = unreadStaffMessages + teamUnread;
             const cleaningInProgress = cleanerAssignments.filter((t) => t.status === "in-progress").length;
+            const awaitingInspection = cleanerAssignments.filter((t) => t.status === "awaiting-inspection").length;
             const kpis = [
               { label: "Check-ins today",   value: stats.todayCheckIns,  icon: UserCheck },
               { label: "Check-outs today",  value: stats.todayCheckOuts, icon: UserMinus },
@@ -657,18 +743,24 @@ export default function CSRDashboard() {
               { label: "Payments to verify", value: paymentsToVerify,    icon: CreditCard },
               { label: "New guest inquiries", value: newInquiries,       icon: MessageCircleQuestion },
             ];
-            const snapshot = [
-              { label: "Awaiting approval",    value: stats.pending,      dot: "#d4a96a" },
-              { label: "Payments to verify",   value: paymentsToVerify,   dot: "#2f7d55" },
-              { label: "Checked-in now",       value: stats.activeGuests, dot: "#1f1b16" },
-              { label: "Cleaning in progress", value: cleaningInProgress, dot: "#5aa57c" },
-              { label: "Unread messages",      value: unreadMessages,     dot: "#b8754a" },
+            const snapshot: { label: string; value: number; dot: string; go?: () => void }[] = [
+              { label: "Awaiting approval",      value: stats.pending + bookings.filter((b) => b.status === "down-paid").length, dot: "#d4a96a", go: () => setActiveNav("Bookings") },
+              { label: "Payments to verify",     value: paymentsToVerify,   dot: "#2f7d55", go: () => { setActiveNav("Payments"); setPayTab("payments"); } },
+              { label: "Checked-in now",         value: stats.activeGuests, dot: "#1f1b16" },
+              { label: "Cleaning in progress",   value: cleaningInProgress, dot: "#5aa57c", go: () => { setActiveNav("Operations"); setOpsTab("cleaning"); } },
+              { label: "Rooms to inspect",       value: awaitingInspection, dot: "#8b5cf6", go: () => { setActiveNav("Operations"); setOpsTab("cleaning"); } },
+              { label: "Cleaner supply requests", value: openRestock,       dot: "#ea580c", go: () => { setActiveNav("Operations"); setOpsTab("roomstock"); } },
+              { label: "Team chat — open needs", value: teamOpenNeeds,      dot: "#c2410c", go: () => { setActiveNav("Messages"); setMsgTab("team"); } },
+              { label: "Unread messages",        value: unreadMessages,     dot: "#b8754a", go: () => setActiveNav("Messages") },
             ];
             const arrDep = [
-              ...bookings.filter((b) => sameDay(b.rawCheckIn) && ["confirmed", "checked-in"].includes(b.status)).map((b) => ({ ...b, kind: "Arrival", isIn: true })),
-              ...bookings.filter((b) => sameDay(b.rawCheckOut) && ["checked-in", "checked-out"].includes(b.status)).map((b) => ({ ...b, kind: "Departure", isIn: false })),
+              ...bookings.filter((b) => sameDay(b.rawCheckIn) && ["confirmed", "checked-in"].includes(b.status)).map((b) => ({ ...b, kind: "Arrival", isIn: true, at: b.checkInTime })),
+              ...bookings.filter((b) => sameDay(b.rawCheckOut) && ["checked-in", "checked-out"].includes(b.status)).map((b) => ({ ...b, kind: "Departure", isIn: false, at: b.checkOutTime })),
             ];
-            const queue = bookings.filter((b) => ["pending", "confirmed", "checked-in"].includes(b.status)).slice(0, 6);
+            // Every booking that needs a CSR action. "down-paid" was missing, so a
+            // booking whose down payment was approved but not the booking itself
+            // vanished from the queue even though the row has an Approve button.
+            const queue = bookings.filter((b) => ["pending", "down-paid", "confirmed", "checked-in"].includes(b.status)).slice(0, 8);
             const btnEm: React.CSSProperties = { padding: "7px 14px", background: "#2f7d55", color: "#fff", border: 0, fontSize: 12, fontWeight: 500, cursor: "pointer", whiteSpace: "nowrap" };
             const btnNeutral: React.CSSProperties = { padding: "7px 14px", background: "transparent", color: "#1f1b16", border: "1px solid #d9d1c2", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" };
             const btnDanger: React.CSSProperties = { padding: "7px 14px", background: "transparent", color: "#9a4a3a", border: "1px solid #e0b8ad", fontSize: 12, cursor: "pointer", whiteSpace: "nowrap" };
@@ -717,8 +809,18 @@ export default function CSRDashboard() {
                           <div style={{ fontSize: 14, color: "#1f1b16", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.guest}</div>
                           <div style={{ fontSize: 12, color: "#8a8276", marginTop: 2, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.room}</div>
                         </div>
-                        <span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358", flex: "none" }}>{a.checkIn}</span>
-                        <button type="button" style={a.isIn ? btnEm : btnNeutral} onClick={() => a.isIn ? openCheckIn(a) : checkOutBooking(a.id)}>{a.isIn ? "Check in" : "Check out"}</button>
+                        <span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 12, color: "#6b6358", flex: "none" }}>{a.at || "—"}</span>
+                        {/* Only offer the action that still applies — an arrival already
+                            checked in, or a departure already checked out, is done. */}
+                        {a.isIn && a.status === "confirmed" ? (
+                          <button type="button" style={btnEm} onClick={() => openCheckIn(a)}>Check in</button>
+                        ) : !a.isIn && a.status === "checked-in" ? (
+                          <button type="button" style={btnNeutral} onClick={() => checkOutBooking(a.id)}>Check out</button>
+                        ) : (
+                          <span className="inline-flex items-center" style={{ gap: 5, fontSize: 12, color: "#2f7d55", whiteSpace: "nowrap", minWidth: 92 }}>
+                            <CheckCircle2 className="w-3.5 h-3.5" />{a.isIn ? "Checked in" : "Checked out"}
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -728,13 +830,15 @@ export default function CSRDashboard() {
                     <p style={{ fontSize: 12, color: "#8a8276", margin: "0 0 12px" }}>Live counts</p>
                     <div className="flex flex-col">
                       {snapshot.map((s) => (
-                        <div key={s.label} className="flex items-center justify-between" style={{ padding: "13px 0", borderBottom: "1px solid #f3eee2" }}>
-                          <div className="flex items-center" style={{ gap: 12 }}>
+                        <button key={s.label} type="button" onClick={s.go} disabled={!s.go}
+                          className="flex items-center justify-between w-full text-left border-0 border-b disabled:cursor-default"
+                          style={{ padding: "12px 0", borderColor: "#f3eee2", background: "transparent", cursor: s.go ? "pointer" : "default", fontFamily: "inherit" }}>
+                          <span className="flex items-center" style={{ gap: 12 }}>
                             <span style={{ width: 7, height: 7, borderRadius: "50%", background: s.dot, flex: "none" }} />
                             <span style={{ fontSize: 13.5, color: "#4a4034" }}>{s.label}</span>
-                          </div>
-                          <span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 15, fontWeight: 500, color: "#1f1b16" }}>{s.value}</span>
-                        </div>
+                          </span>
+                          <span style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 15, fontWeight: 500, color: s.value > 0 && s.go ? "#1f1b16" : "#b8b1a6" }}>{s.value}</span>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -745,7 +849,7 @@ export default function CSRDashboard() {
                   <div className="flex items-center justify-between" style={{ padding: "18px 24px", borderBottom: "1px solid #ece5d4" }}>
                     <div>
                       <h3 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, margin: 0, lineHeight: 1, color: "#1f1b16" }}>Bookings queue</h3>
-                      <p style={{ fontSize: 12, color: "#8a8276", margin: "7px 0 0" }}>{bookings.filter((b) => b.status === "pending").length} pending action</p>
+                      <p style={{ fontSize: 12, color: "#8a8276", margin: "7px 0 0" }}>{queue.length} need action</p>
                     </div>
                     <button onClick={() => setActiveNav("Bookings")} className="inline-flex items-center transition-colors" style={{ gap: 8, padding: "9px 16px", background: "transparent", border: "1px solid #d9d1c2", fontSize: 13, color: "#1f1b16", cursor: "pointer" }}>
                       <span>All bookings</span>
@@ -797,7 +901,7 @@ export default function CSRDashboard() {
           {activeNav === "Bookings" && (<>
             <SubTabs tabs={[{ id: "all", label: "All bookings" }, { id: "calendar", label: "Calendar" }]} active={bkTab} onPick={(id) => setBkTab(id as "all" | "calendar")} />
             {bkTab === "all" && (<>
-            <PanelHead title="All bookings" sub="Every reservation across havens" />
+            <PanelHead title="All bookings" sub="Every reservation for the unit" />
             <div className="border overflow-hidden" style={{ borderColor: "#ece5d4" }}>
               <div className="px-6 py-4 border-b flex flex-wrap items-center justify-between gap-3" style={{ borderColor: "#ece5d4" }}>
                 <div>
@@ -811,11 +915,13 @@ export default function CSRDashboard() {
                       style={{ backgroundColor: "#F7F0E3", borderColor: "#D4BFA0", color: "#5a4a3a" }}>
                       <option value="all">All Status</option>
                       <option value="pending">Pending</option>
+                      <option value="awaiting-payment">Awaiting Payment</option>
                       <option value="down-paid">Down Paid</option>
                       <option value="confirmed">Confirmed</option>
                       <option value="checked-in">Checked In</option>
                       <option value="checked-out">Checked Out</option>
                       <option value="rejected">Rejected</option>
+                      <option value="cancelled">Cancelled</option>
                     </select>
                     <ChevronDown className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none" style={{ color: "#8B6344" }} />
                   </div>
@@ -832,6 +938,9 @@ export default function CSRDashboard() {
                     ))}
                   </tr></thead>
                   <tbody>
+                    {filteredBookings.length === 0 && (
+                      <tr><td colSpan={7} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>{bookings.length === 0 ? "No bookings yet." : "No bookings with this status."}</td></tr>
+                    )}
                     {filteredBookings.map((b, idx) => {
                       const st = statusConfig[b.status] || statusConfig.pending;
                       return (
@@ -870,8 +979,8 @@ export default function CSRDashboard() {
                                 onMouseLeave={(e)=>{(e.currentTarget as HTMLElement).style.backgroundColor="transparent";}}>
                                 <Eye className="w-4 h-4" />
                               </button>
-                              {b.status === "pending" && (<>
-                                <button onClick={() => openApproval(b)} className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#d1fae5", color: "#065f46", borderColor: "#6ee7b7" }}
+                              {(b.status === "pending" || b.status === "down-paid") && (<>
+                                <button onClick={() => b.status === "down-paid" ? openApprovalFinal(b) : openApproval(b)} className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#d1fae5", color: "#065f46", borderColor: "#6ee7b7" }}
                                   onMouseEnter={(e)=>(e.currentTarget as HTMLElement).style.backgroundColor="#a7f3d0"}
                                   onMouseLeave={(e)=>(e.currentTarget as HTMLElement).style.backgroundColor="#d1fae5"}>
                                   <Check className="w-3 h-3" /> Approve
@@ -907,10 +1016,21 @@ export default function CSRDashboard() {
             </div>
             </>)}
             {bkTab === "calendar" && (<>
-            <PanelHead title="Booking calendar" sub="Check-ins, check-outs and blocked dates" />
-            <div className="border p-6" style={{ borderColor: "#ece5d4" }}>
-              <div className="flex items-center justify-between mb-6">
-                <h3 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 19, lineHeight: 1, color: "#1f1b16" }}>April 2026</h3>
+            <PanelHead title="Booking calendar" sub="Check-ins and check-outs — click a day to see who" />
+            <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6">
+            <div className="border p-4 sm:p-6" style={{ borderColor: "#ece5d4" }}>
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <div className="flex items-center gap-2">
+                  <button type="button" aria-label="Previous month" onClick={() => { setCalMonth(new Date(calY, calM - 1, 1)); setCalSelected(null); }}
+                    className="px-2.5 py-1 border cursor-pointer" style={{ borderColor: "#e0d8c8", color: "#6b6358" }}>‹</button>
+                  <h3 className="min-w-[150px] text-center" style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 19, lineHeight: 1, color: "#1f1b16" }}>
+                    {calMonth.toLocaleDateString("en-US", { month: "long", year: "numeric" })}
+                  </h3>
+                  <button type="button" aria-label="Next month" onClick={() => { setCalMonth(new Date(calY, calM + 1, 1)); setCalSelected(null); }}
+                    className="px-2.5 py-1 border cursor-pointer" style={{ borderColor: "#e0d8c8", color: "#6b6358" }}>›</button>
+                  <button type="button" onClick={() => { const d = new Date(); setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setCalSelected(d.getDate()); }}
+                    className="px-3 py-1 text-xs border cursor-pointer" style={{ borderColor: "#e0d8c8", color: "#6b6358" }}>Today</button>
+                </div>
                 <div className="flex items-center gap-4 text-xs">
                   <div className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: "#10b981" }} />Check-in</div>
                   <div className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: "#B07848" }} />Check-out</div>
@@ -921,26 +1041,70 @@ export default function CSRDashboard() {
                   <div key={d} className="text-center text-xs font-semibold py-2" style={{ color: "#8B6344" }}>{d}</div>
                 ))}
               </div>
-              {/* offset: April 1 = Wednesday = col 4 */}
               <div className="grid grid-cols-7 gap-1">
-                {[...Array(3)].map((_,i) => <div key={`pad-${i}`} />)}
-                {calendarData.map((cell) => (
-                  <div key={cell.day}
-                    className="aspect-square flex flex-col items-center justify-center rounded-xl text-sm font-medium cursor-pointer transition-all"
-                    style={{
-                      backgroundColor: cell.day === 20 ? "#B07848" : cell.event ? (cell.event === "check-in" ? "#d1fae520" : "#F7F0E3") : "transparent",
-                      color: cell.day === 20 ? "#ffffff" : "#1a1a1a",
-                      border: cell.event ? `1px solid ${cell.event === "check-in" ? "#6ee7b7" : "#D4BFA0"}` : "1px solid transparent",
-                    }}
-                    onMouseEnter={(e) => { if (cell.day !== 20) (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"; }}
-                    onMouseLeave={(e) => { if (cell.day !== 20) (e.currentTarget as HTMLElement).style.backgroundColor = cell.event ? (cell.event === "check-in" ? "#d1fae520" : "#F7F0E3") : "transparent"; }}>
-                    {cell.day}
-                    {cell.event && (
-                      <span className="w-1.5 h-1.5 rounded-full mt-0.5" style={{ backgroundColor: cell.event === "check-in" ? "#10b981" : "#B07848" }} />
-                    )}
-                  </div>
-                ))}
+                {Array.from({ length: calOffset }).map((_, i) => <div key={`pad-${i}`} />)}
+                {calendarData.map((cell) => {
+                  const today = isToday(cell.day);
+                  const selected = calSelected === cell.day;
+                  const hasIn = cell.ins.length > 0;
+                  const hasOut = cell.outs.length > 0;
+                  return (
+                    <button type="button" key={cell.day} onClick={() => setCalSelected(cell.day)}
+                      aria-label={`${cell.day}: ${cell.ins.length} check-in, ${cell.outs.length} check-out`}
+                      aria-pressed={selected}
+                      className="aspect-square flex flex-col items-center justify-center rounded-xl text-sm font-medium cursor-pointer transition-all"
+                      style={{
+                        backgroundColor: selected ? "#1f1b16" : today ? "#B07848" : hasIn ? "#ecfdf5" : hasOut ? "#F7F0E3" : "transparent",
+                        color: selected || today ? "#ffffff" : "#1a1a1a",
+                        border: `1px solid ${hasIn ? "#6ee7b7" : hasOut ? "#D4BFA0" : "transparent"}`,
+                      }}>
+                      {cell.day}
+                      {(hasIn || hasOut) && (
+                        <span className="flex gap-0.5 mt-0.5">
+                          {hasIn && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#10b981" }} />}
+                          {hasOut && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: selected || today ? "#ffffff" : "#B07848" }} />}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+            </div>
+            {/* Day detail */}
+            <div className="border p-5" style={{ borderColor: "#ece5d4" }}>
+              {calSelected == null ? (
+                <p className="text-sm" style={{ color: "#8B6344" }}>Pick a day to see its check-ins and check-outs.</p>
+              ) : (() => {
+                const cell = calendarData[calSelected - 1];
+                const label = new Date(calY, calM, calSelected).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+                const Row = ({ b, kind }: { b: typeof bookings[number]; kind: "in" | "out" }) => {
+                  const st = statusConfig[b.status] || statusConfig.pending;
+                  return (
+                    <button type="button" onClick={() => setViewBooking(b)} className="w-full text-left flex items-center gap-3 py-2.5 cursor-pointer" style={{ borderBottom: "1px solid #f3eee2" }}>
+                      <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: kind === "in" ? "#10b981" : "#B07848" }} />
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm truncate" style={{ color: "#1a1a1a" }}>{b.guest}</span>
+                        <span className="block text-xs" style={{ color: "#8B6344" }}>{kind === "in" ? `In ${b.checkInTime || ""}` : `Out ${b.checkOutTime || ""}`} · {b.displayId}</span>
+                      </span>
+                      <span className="text-[11px] flex-shrink-0" style={{ color: st.dot }}>{st.label}</span>
+                    </button>
+                  );
+                };
+                return (
+                  <>
+                    <h4 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 18, color: "#1f1b16", marginBottom: 12 }}>{label}</h4>
+                    {!cell || (cell.ins.length === 0 && cell.outs.length === 0) ? (
+                      <p className="text-sm" style={{ color: "#8B6344" }}>No check-ins or check-outs.</p>
+                    ) : (
+                      <>
+                        {cell.ins.map((b) => <Row key={`in-${b.id}`} b={b} kind="in" />)}
+                        {cell.outs.map((b) => <Row key={`out-${b.id}`} b={b} kind="out" />)}
+                      </>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
             </div>
             </>)}
           </>)}
@@ -963,6 +1127,9 @@ export default function CSRDashboard() {
                     ))}
                   </tr></thead>
                   <tbody>
+                    {payments.length === 0 && (
+                      <tr><td colSpan={9} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No payment submissions yet.</td></tr>
+                    )}
                     {payments.map((p, idx) => (
                       <tr key={p.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
@@ -972,7 +1139,10 @@ export default function CSRDashboard() {
                         <td className="px-4 py-3.5 hidden 2xl:table-cell"><span className="font-mono text-xs" style={{ color: "#8B6344" }}>{p.id}</span></td>
                         <td className="px-4 py-3.5"><span className="font-mono text-xs break-all" style={{ color: "#D4BFA0" }}>{p.booking}</span></td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#1a1a1a" }}>{p.guest}</span></td>
-                        <td className="px-4 py-3.5"><span className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>₱{p.amount.toLocaleString()}</span></td>
+                        <td className="px-4 py-3.5">
+                          <span className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>₱{p.amount.toLocaleString()}</span>
+                          <span className="block text-[11px]" style={{ color: "#8B6344" }}>{p.kind}{p.kind === "Down payment" && p.total > 0 ? ` · of ₱${p.total.toLocaleString()}` : ""}</span>
+                        </td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#5a4a3a" }}>{p.method}</span></td>
                         <td className="px-4 py-3.5">{p.proofUrl ? (<ImageThumb src={p.proofUrl} alt="Payment proof" size={40} />) : (<span className="font-mono text-xs" style={{ color: "#8B6344" }}>{p.proof}</span>)}</td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#8B6344" }}>{p.date}</span></td>
@@ -1012,6 +1182,9 @@ export default function CSRDashboard() {
                     ))}
                   </tr></thead>
                   <tbody>
+                    {deposits.length === 0 && (
+                      <tr><td colSpan={7} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No security deposits recorded yet.</td></tr>
+                    )}
                     {deposits.map((d, idx) => (
                       <tr key={d.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
@@ -1022,7 +1195,10 @@ export default function CSRDashboard() {
                         <td className="px-4 py-3.5"><span className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>₱{d.amount.toLocaleString()}</span></td>
                         <td className="px-4 py-3.5">
                           <span className="text-xs font-semibold px-2.5 py-1 rounded-full capitalize"
-                            style={{ backgroundColor: d.status === "held" ? "#fef3c7" : d.status === "released" ? "#d1fae5" : "#fee2e2", color: d.status === "held" ? "#92400e" : d.status === "released" ? "#065f46" : "#991b1b" }}>
+                            style={{
+                              backgroundColor: d.status === "held" ? "#fef3c7" : d.status === "released" ? "#d1fae5" : d.status === "pending" ? "#f3f4f6" : d.status === "partial" ? "#ffedd5" : "#fee2e2",
+                              color: d.status === "held" ? "#92400e" : d.status === "released" ? "#065f46" : d.status === "pending" ? "#374151" : d.status === "partial" ? "#9a3412" : "#991b1b",
+                            }}>
                             {d.status}
                           </span>
                         </td>
@@ -1058,6 +1234,9 @@ export default function CSRDashboard() {
                     ))}
                   </tr></thead>
                   <tbody>
+                    {discounts.length === 0 && (
+                      <tr><td colSpan={7} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No discount codes yet.</td></tr>
+                    )}
                     {discounts.map((d, idx) => (
                       <tr key={d.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
@@ -1067,10 +1246,13 @@ export default function CSRDashboard() {
                         <td className="px-4 py-3.5"><span className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>{d.type === "percent" ? `${d.value}%` : `₱${d.value}`}</span></td>
                         <td className="px-4 py-3.5">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm" style={{ color: "#5a4a3a" }}>{d.uses}/{d.limit}</span>
-                            <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "#E0CEB8", width: "48px" }}>
-                              <div className="h-1.5 rounded-full" style={{ width: `${(d.uses/d.limit)*100}%`, backgroundColor: "#B07848" }} />
-                            </div>
+                            {/* max_uses 0/null = unlimited — dividing by it drew a broken bar. */}
+                            <span className="text-sm" style={{ color: "#5a4a3a" }}>{d.uses}/{d.limit > 0 ? d.limit : "∞"}</span>
+                            {d.limit > 0 && (
+                              <div className="h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: "#E0CEB8", width: "48px" }}>
+                                <div className="h-1.5 rounded-full" style={{ width: `${Math.min(100, (d.uses / d.limit) * 100)}%`, backgroundColor: "#B07848" }} />
+                              </div>
+                            )}
                           </div>
                         </td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#8B6344" }}>{d.expires}</span></td>
@@ -1120,6 +1302,9 @@ export default function CSRDashboard() {
                     ))}
                   </tr></thead>
                   <tbody>
+                    {promotions.length === 0 && (
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No promotions yet.</td></tr>
+                    )}
                     {promotions.map((p, idx) => (
                       <tr key={p.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
@@ -1178,7 +1363,16 @@ export default function CSRDashboard() {
 
           {/* ── Operations ── */}
           {activeNav === "Operations" && (<>
-            <SubTabs tabs={[{ id: "deliverables", label: "Deliverables" }, { id: "cleaning", label: "Cleaning" }, { id: "inventory", label: "Inventory" }]} active={opsTab} onPick={(id) => setOpsTab(id as "deliverables" | "cleaning" | "inventory")} />
+            <SubTabs tabs={[
+              { id: "deliverables", label: "Deliverables" },
+              { id: "cleaning", label: "Cleaning" },
+              { id: "roomstock", label: openRestock > 0 ? `Room Stock · ${openRestock} open` : "Room Stock" },
+              { id: "inventory", label: "Inventory" },
+            ]} active={opsTab} onPick={(id) => setOpsTab(id as typeof opsTab)} />
+            {opsTab === "roomstock" && (<>
+              <PanelHead title="Room Stock" sub="Supplies in the unit and what cleaners have asked for — move requests Pending → Processing → Completed" />
+              <RoomStockAdmin />
+            </>)}
             {opsTab === "deliverables" && (<>
             <PanelHead title="Deliverables" sub="Welcome kits and guest add-ons" />
             <div className="border overflow-hidden" style={{ borderColor: "#ece5d4" }}>
@@ -1194,6 +1388,9 @@ export default function CSRDashboard() {
                     ))}
                   </tr></thead>
                   <tbody>
+                    {deliverables.length === 0 && (
+                      <tr><td colSpan={7} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No guest deliverables yet.</td></tr>
+                    )}
                     {deliverables.map((d, idx) => (
                       <tr key={d.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
@@ -1224,33 +1421,67 @@ export default function CSRDashboard() {
             </div>
             </>)}
             {opsTab === "cleaning" && (<>
-            <PanelHead title="Cleaning" sub="Turnover tasks across all havens" />
-            <div className="space-y-4">
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16" }}>Cleaner Assignments</h2>
-                  <p className="text-sm" style={{ color: "#8B6344" }}>Today&apos;s schedule</p>
-                </div>
-              </div>
-              {cleanerAssignments.map((ca) => (
-                <div key={ca.id} className="border p-5 flex items-center gap-4" style={{ borderColor: "#ece5d4" }}>
-                  <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: "#F7F0E3" }}>
-                    <span className="text-sm font-bold" style={{ color: "#B07848" }}>{ca.cleaner.split(" ").map((n)=>n[0]).join("")}</span>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>{ca.cleaner}</p>
-                    <p className="text-xs" style={{ color: "#8B6344" }}>{ca.haven}</p>
-                    <div className="flex items-center gap-1.5 text-xs mt-1" style={{ color: "#D4BFA0" }}>
-                      <Clock className="w-3 h-3" />{ca.time}
+            <PanelHead title="Cleaning" sub="Turnover cleans after each checkout" />
+            {(() => {
+              // "Open" = not finished yet, soonest first. "All" = full history, newest first.
+              const shown = cleanFilter === "open"
+                ? cleanerAssignments.filter((ca) => !DONE_CLEANING.has(ca.status))
+                    .sort((a, b) => (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity))
+                : cleanerAssignments;
+              const todayKey = new Date().toDateString();
+              return (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                    <div>
+                      <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16" }}>Cleaner Assignments</h2>
+                      <p className="text-sm" style={{ color: "#8B6344" }}>
+                        {cleanFilter === "open" ? `${shown.length} not finished yet` : `${shown.length} cleans in total`}
+                      </p>
+                    </div>
+                    <div className="flex" style={{ gap: 6 }}>
+                      {([["open", "To do"], ["all", "All"]] as const).map(([id, label]) => (
+                        <button key={id} type="button" onClick={() => setCleanFilter(id)} className="cursor-pointer"
+                          style={{ padding: "7px 14px", fontSize: 12, border: `1px solid ${cleanFilter === id ? "#1f1b16" : "#e0d8c8"}`, background: cleanFilter === id ? "#1f1b16" : "transparent", color: cleanFilter === id ? "#faf7f1" : "#6b6358" }}>
+                          {label}
+                        </button>
+                      ))}
                     </div>
                   </div>
-                  <span className="text-xs font-semibold px-2.5 py-1 rounded-full capitalize"
-                    style={{ backgroundColor: ca.status === "completed" ? "#d1fae5" : ca.status === "in-progress" ? "#F7F0E3" : "#fef3c7", color: ca.status === "completed" ? "#065f46" : ca.status === "in-progress" ? "#B07848" : "#92400e" }}>
-                    {ca.status}
-                  </span>
+                  {shown.length === 0 ? (
+                    <div className="border p-8 text-center text-sm" style={{ borderColor: "#ece5d4", color: "#8B6344" }}>
+                      {cleanFilter === "open" ? "No open cleaning tasks — every room is ready." : "No cleaning tasks yet."}
+                    </div>
+                  ) : shown.map((ca) => {
+                    const st = CLEANING_LABEL[ca.status] || { label: ca.status, fg: "#374151", bg: "#f3f4f6" };
+                    const dueToday = ca.due?.toDateString() === todayKey;
+                    return (
+                      <div key={ca.id} className="border p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-center gap-4" style={{ borderColor: dueToday && !DONE_CLEANING.has(ca.status) ? "#fdba74" : "#ece5d4" }}>
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: ca.cleaner === "Unassigned" ? "#fef3c7" : "#F7F0E3" }}>
+                          <span className="text-sm font-bold" style={{ color: ca.cleaner === "Unassigned" ? "#92400e" : "#B07848" }}>
+                            {ca.cleaner === "Unassigned" ? "?" : ca.cleaner.split(" ").map((n) => n[0]).join("").slice(0, 2)}
+                          </span>
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-semibold text-sm" style={{ color: ca.cleaner === "Unassigned" ? "#92400e" : "#1a1a1a" }}>{ca.cleaner}</p>
+                          <p className="text-xs truncate" style={{ color: "#8B6344" }}>
+                            {ca.haven}{ca.booking ? ` · ${ca.booking}` : ""}{ca.guest ? ` · after ${ca.guest}` : ""}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs mt-1" style={{ color: dueToday ? "#c2410c" : "#8a8276" }}>
+                            <span className="inline-flex items-center gap-1.5"><Clock className="w-3 h-3" />{dueToday ? "Today · " : ""}{ca.dueLabel}</span>
+                            {ca.openIssues > 0 && (
+                              <span className="inline-flex items-center gap-1" style={{ color: "#ea580c" }}><AlertCircle className="w-3 h-3" />{ca.openIssues} open issue{ca.openIssues === 1 ? "" : "s"}</span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={{ backgroundColor: st.bg, color: st.fg }}>
+                          {st.label}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
-            </div>
+              );
+            })()}
             </>)}
             {opsTab === "inventory" && (<>
             <div className="flex items-center justify-between mb-6">
@@ -1266,18 +1497,21 @@ export default function CSRDashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full">
                   <thead><tr style={{ backgroundColor: "#faf7f1", borderBottom: "1px solid #ece5d4" }}>
-                    {["Item","Haven","Qty","Min Qty","Status","Actions"].map((h) => (
+                    {["Item","Category","Qty","Min Qty","Status","Actions"].map((h) => (
                       <th key={h} className="px-4 py-3 text-left text-[11px] uppercase tracking-[0.08em]" style={{ color: "#8B6344" }}>{h}</th>
                     ))}
                   </tr></thead>
                   <tbody>
+                    {inventory.length === 0 && (
+                      <tr><td colSpan={6} className="px-4 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No inventory items yet. Use “Add Item” to start tracking supplies.</td></tr>
+                    )}
                     {inventory.map((item, idx) => (
                       <tr key={item.id} className="transition-colors" style={{ borderTop: idx > 0 ? "1px solid #F7F0E3" : "none" }}
                         onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
                         onMouseLeave={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "transparent"}>
                         <td className="px-4 py-3.5"><p className="font-medium text-sm" style={{ color: "#1a1a1a" }}>{item.item}</p></td>
                         <td className="px-4 py-3.5"><span className="text-xs px-2.5 py-1 rounded-full" style={{ backgroundColor: "#F7F0E3", color: "#8B6344" }}>{item.haven}</span></td>
-                        <td className="px-4 py-3.5"><span className="font-semibold text-sm" style={{ color: item.qty === 0 ? "#dc2626" : "#1a1a1a" }}>{item.qty}</span></td>
+                        <td className="px-4 py-3.5"><span className="font-semibold text-sm" style={{ color: item.qty === 0 ? "#dc2626" : "#1a1a1a" }}>{item.qty}</span> <span className="text-xs" style={{ color: "#8B6344" }}>{item.unit}</span></td>
                         <td className="px-4 py-3.5"><span className="text-sm" style={{ color: "#8B6344" }}>{item.minQty}</span></td>
                         <td className="px-4 py-3.5">
                           <span className="text-xs font-semibold px-2.5 py-1 rounded-full capitalize"
@@ -1286,9 +1520,9 @@ export default function CSRDashboard() {
                           </span>
                         </td>
                         <td className="px-4 py-3.5">
-                          {item.status !== "ok" && (
-                            <button onClick={() => setRestockModal({ open: true, item, qty: "" })} className="px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#F7F0E3", color: "#B07848", borderColor: "#D4BFA0" }}>Restock</button>
-                          )}
+                          {/* Restock is useful any time stock arrives, not only once it's low. */}
+                          <button onClick={() => setRestockModal({ open: true, item, qty: "" })} className="px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer"
+                            style={item.status !== "ok" ? { backgroundColor: "#F7F0E3", color: "#B07848", borderColor: "#D4BFA0" } : { backgroundColor: "#ffffff", color: "#6b6358", borderColor: "#e0d8c8" }}>Restock</button>
                         </td>
                       </tr>
                     ))}
@@ -1307,11 +1541,28 @@ export default function CSRDashboard() {
             </div>
           )}
 
-          {/* ── Messages — chat with cleaners ── */}
+          {/* ── Messages — team channel (all cleaners) + private cleaner threads ── */}
           {activeNav === "Messages" && (
             <div>
-              <PanelHead title="Messages" sub={`Chat with cleaners · ${unreadStaffMessages} unread`} />
-              <OfficeStaffInbox />
+              <SubTabs
+                tabs={[
+                  { id: "team", label: `Team Chat${teamUnread ? ` · ${teamUnread} new` : ""}${teamOpenNeeds ? ` · ${teamOpenNeeds} needed` : ""}` },
+                  { id: "private", label: `Private (1-on-1)${unreadStaffMessages ? ` · ${unreadStaffMessages} unread` : ""}` },
+                ]}
+                active={msgTab}
+                onPick={(id) => setMsgTab(id as "team" | "private")}
+              />
+              {msgTab === "team" ? (
+                <>
+                  <PanelHead title="Team Chat" sub="One room for every cleaner and the office — supplies needed, stock updates, quick coordination" />
+                  <TeamChat />
+                </>
+              ) : (
+                <>
+                  <PanelHead title="Private messages" sub={`One-on-one with a cleaner · ${unreadStaffMessages} unread`} />
+                  <OfficeStaffInbox />
+                </>
+              )}
             </div>
           )}
 
@@ -1323,6 +1574,9 @@ export default function CSRDashboard() {
                 <p className="text-xs mt-0.5" style={{ color: "#8B6344" }}>Your recent actions in the portal</p>
               </div>
               <div className="divide-y" style={{ borderColor: "#F7F0E3" }}>
+                {activityLogs.length === 0 && (
+                  <p className="px-6 py-8 text-center text-sm" style={{ color: "#8B6344" }}>No activity recorded yet.</p>
+                )}
                 {activityLogs.map((log) => {
                   const typeColor: Record<string,{color:string;bg:string}> = {
                     booking:   { color: "#B07848", bg: "#F7F0E3" },
@@ -1354,7 +1608,16 @@ export default function CSRDashboard() {
           {/* ── Notifications ── */}
           {activeNav === "Notifications" && (
             <div className="space-y-3 max-w-2xl">
-              <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16", marginBottom: 16 }}>Notifications</h2>
+              <div className="flex items-center justify-between" style={{ marginBottom: 16 }}>
+                <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16" }}>Notifications</h2>
+                {notifications.some((n) => !n.read) && (
+                  <button type="button" onClick={() => markNotificationsRead({ notificationIds: notifications.filter((n) => !n.read).map((n) => n.id), markAs: "read" }).catch(() => {})}
+                    className="text-xs font-semibold cursor-pointer underline" style={{ color: "#8a6a2f" }}>Mark all as read</button>
+                )}
+              </div>
+              {notifications.length === 0 && (
+                <div className="border p-8 text-center text-sm" style={{ borderColor: "#ece5d4", color: "#8B6344" }}>You&apos;re all caught up — no notifications.</div>
+              )}
               {notifications.map((n) => {
                 const iconMap: Record<string,{ icon: React.ElementType; color: string; bg: string }> = {
                   booking:  { icon: CalendarDays, color: "#B07848", bg: "#F7F0E3" },
@@ -1362,6 +1625,9 @@ export default function CSRDashboard() {
                   cleaning: { icon: Wrench,        color: "#0d9488", bg: "#ccfbf1" },
                   issue:    { icon: AlertCircle,   color: "#ea580c", bg: "#ffedd5" },
                   inquiry:  { icon: MessageCircleQuestion, color: "#B07848", bg: "#F7F0E3" },
+                  team:     { icon: Users,         color: "#2f7d55", bg: "#e9f2ec" },
+                  message:  { icon: MessageSquare, color: "#2f7d55", bg: "#e9f2ec" },
+                  stock:    { icon: Package,       color: "#ea580c", bg: "#ffedd5" },
                 };
                 const ic = iconMap[n.type] || iconMap.booking;
                 const Icon = ic.icon;
@@ -1370,6 +1636,10 @@ export default function CSRDashboard() {
                     onClick={() => {
                       if (!n.read) markNotificationsRead({ notificationIds: [n.id], markAs: "read" }).catch(() => {});
                       if (n.type === "inquiry") setActiveNav("Guest Inquiries");
+                      else if (n.type === "team") { setActiveNav("Messages"); setMsgTab("team"); }
+                      else if (n.type === "message") { setActiveNav("Messages"); setMsgTab("private"); }
+                      else if (n.type === "stock") { setActiveNav("Operations"); setOpsTab("roomstock"); }
+                      else if (n.type === "cleaning") { setActiveNav("Operations"); setOpsTab("cleaning"); }
                     }}
                     style={{ backgroundColor: !n.read ? "#FDF8F3" : "#ffffff", borderColor: !n.read ? "#D4BFA0" : "#E0CEB8" }}
                     onMouseEnter={(e) => (e.currentTarget as HTMLElement).style.backgroundColor = "#F7F0E3"}
@@ -1390,30 +1660,6 @@ export default function CSRDashboard() {
                   </div>
                 );
               })}
-            </div>
-          )}
-
-          {/* ── Settings ── */}
-          {activeNav === "Settings" && (
-            <div className="max-w-lg space-y-4">
-              <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16", marginBottom: 24 }}>Account Settings</h2>
-              {[
-                { label: "Email Notifications", desc: "Receive alerts for new bookings and status changes", enabled: true },
-                { label: "Auto-approve Confirmed Payments", desc: "Automatically confirm bookings when payment is verified", enabled: false },
-                { label: "Dark Mode", desc: "Switch to dark theme for lower eye strain", enabled: false },
-              ].map((setting) => (
-                <div key={setting.label} className="flex items-center justify-between p-5 rounded-2xl border" style={{ borderColor: "#ece5d4" }}>
-                  <div className="flex-1 min-w-0 mr-4">
-                    <p className="font-semibold text-sm" style={{ color: "#1a1a1a" }}>{setting.label}</p>
-                    <p className="text-xs mt-0.5" style={{ color: "#8B6344" }}>{setting.desc}</p>
-                  </div>
-                  <div className="w-11 h-6 rounded-full flex-shrink-0 relative cursor-pointer"
-                    style={{ backgroundColor: setting.enabled ? "#B07848" : "#E0CEB8" }}>
-                    <div className="absolute top-1 w-4 h-4 rounded-full bg-white transition-all"
-                      style={{ left: setting.enabled ? "calc(100% - 20px)" : "4px" }} />
-                  </div>
-                </div>
-              ))}
             </div>
           )}
 
@@ -1456,7 +1702,10 @@ export default function CSRDashboard() {
             <div className="border p-4 mb-4" style={{ backgroundColor: "#FAFAF7", borderColor: "#ece5d4" }}>
               <div className="flex items-center justify-between text-sm"><span style={{ color: "#8B6344" }}>Booking</span><span className="font-mono text-xs" style={{ color: "#1a1a1a" }}>{approval.displayId}</span></div>
               <div className="flex items-center justify-between text-sm mt-2"><span style={{ color: "#8B6344" }}>Guest</span><span style={{ color: "#1a1a1a" }}>{approval.guest}</span></div>
-              <div className="flex items-center justify-between text-sm mt-2"><span style={{ color: "#8B6344" }}>Amount</span><span className="font-semibold" style={{ color: "#1a1a1a" }}>₱{approval.amount.toLocaleString()}</span></div>
+              <div className="flex items-center justify-between text-sm mt-2"><span style={{ color: "#8B6344" }}>Booking total</span><span className="font-semibold" style={{ color: "#1a1a1a" }}>₱{approval.amount.toLocaleString()}</span></div>
+              {approval.downPayment > 0 && (
+                <div className="flex items-center justify-between text-sm mt-2"><span style={{ color: "#8B6344" }}>Down payment</span><span className="font-semibold" style={{ color: "#065f46" }}>₱{approval.downPayment.toLocaleString()}</span></div>
+              )}
             </div>
 
             <p className="text-sm leading-relaxed" style={{ color: "#5a4a3a" }}>

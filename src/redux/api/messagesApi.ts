@@ -48,11 +48,71 @@ export interface StaffMessage {
   from_office: boolean;
 }
 
+/** Team Chat — the channel every cleaner and the office share. */
+export type TeamTag = "general" | "need" | "stock";
+
+export interface TeamMessage {
+  id: string;
+  sender_id: string;
+  sender_name: string;
+  sender_role: string;
+  message_text: string;
+  tag: TeamTag;
+  resolved_at: string | null;
+  resolved_by_name: string | null;
+  created_at: string;
+}
+
+export interface TeamChatSummary {
+  unread_count: number;
+  open_needs: number;
+}
+
+export interface TeamChatSnapshot extends TeamChatSummary {
+  messages: TeamMessage[];
+}
+
 export const messagesApi = createApi({
   reducerPath: "messagesApi",
   baseQuery: fetchBaseQuery({ baseUrl: "/api/messages" }),
-  tagTypes: ["Conversations", "Messages", "StaffThreads", "StaffMessages"],
+  tagTypes: ["Conversations", "Messages", "StaffThreads", "StaffMessages", "TeamChat", "TeamSummary"],
   endpoints: (builder) => ({
+    // ── Team Chat (all cleaners + office) ─────────────────────────────────
+    /** The channel's messages. `markRead` = the viewer has it open. */
+    getTeamChat: builder.query<TeamChatSnapshot, { markRead: boolean }>({
+      query: ({ markRead }) => ({ url: "/team", params: markRead ? { read: "1" } : undefined }),
+      transformResponse: (res: { success: boolean; data: TeamChatSnapshot }) =>
+        res.data ?? { messages: [], unread_count: 0, open_needs: 0 },
+      providesTags: ["TeamChat"],
+      async onQueryStarted({ markRead }, { dispatch, queryFulfilled }) {
+        if (!markRead) return;
+        try {
+          await queryFulfilled;
+          dispatch(messagesApi.util.invalidateTags(["TeamSummary"]));
+        } catch { /* the query's own error state covers it */ }
+      },
+    }),
+
+    /** Unread + open-need counts, for nav badges. */
+    getTeamChatSummary: builder.query<TeamChatSummary, void>({
+      query: () => ({ url: "/team", params: { summary: "1" } }),
+      transformResponse: (res: { success: boolean; data: TeamChatSummary }) =>
+        res.data ?? { unread_count: 0, open_needs: 0 },
+      providesTags: ["TeamSummary"],
+    }),
+
+    sendTeamMessage: builder.mutation<TeamMessage, { message_text: string; tag: TeamTag }>({
+      query: (body) => ({ url: "/team", method: "POST", body }),
+      transformResponse: (res: { success: boolean; data: TeamMessage }) => res.data,
+      invalidatesTags: ["TeamChat", "TeamSummary"],
+    }),
+
+    resolveTeamNeed: builder.mutation<TeamMessage, { id: string; resolved: boolean }>({
+      query: ({ id, resolved }) => ({ url: `/team/${id}`, method: "PATCH", body: { resolved } }),
+      transformResponse: (res: { success: boolean; data: TeamMessage }) => res.data,
+      invalidatesTags: ["TeamChat", "TeamSummary"],
+    }),
+
     // ── Cleaner ↔ office (Owner/CSR) chat ─────────────────────────────────
     // Identity comes from the session server-side; nothing here sends ids.
     getStaffThreads: builder.query<StaffThread[], void>({
@@ -175,4 +235,8 @@ export const {
   useGetStaffThreadsQuery,
   useGetStaffMessagesQuery,
   useSendStaffMessageMutation,
+  useGetTeamChatQuery,
+  useGetTeamChatSummaryQuery,
+  useSendTeamMessageMutation,
+  useResolveTeamNeedMutation,
 } = messagesApi;
