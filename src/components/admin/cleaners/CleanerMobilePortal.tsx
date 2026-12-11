@@ -47,6 +47,7 @@ import {
   useGetStaffThreadsQuery,
   useGetStaffMessagesQuery,
   useSendStaffMessageMutation,
+  useGetTeamChatSummaryQuery,
 } from "@/redux/api/messagesApi";
 import {
   useGetCleaningTasksQuery,
@@ -59,6 +60,7 @@ import {
 import { useAssignmentChecklist, gateErrorMessage } from "@/components/admin/cleaners/useAssignmentChecklist";
 import { bookingRefFrom, sameBookingRef } from "@/components/admin/NotificationBell";
 import RoomStockCleaner from "@/components/admin/cleaners/RoomStockCleaner";
+import TeamChat from "@/components/admin/messages/TeamChat";
 import { fileToCompressedFile } from "@/lib/compressImage";
 import { useGetReportsQuery } from "@/redux/api/reportApi";
 import GuideAssessment from "@/components/admin/cleaners/GuideAssessment";
@@ -122,7 +124,7 @@ const LANG_KEY = "dlux-cleaner-lang";
 // the bottom — the Messages reply bar — sits above it instead of under it.
 const TAB_BAR_CLEARANCE = 108;
 
-type Screen = "home" | "room" | "done" | "problem" | "messages" | "notifications" | "help" | "account" | "stock";
+type Screen = "home" | "room" | "done" | "problem" | "messages" | "team" | "notifications" | "help" | "account" | "stock";
 type CleanStatus = "pending" | "in-progress" | "awaiting-inspection" | "ready";
 type ProblemType = "broken" | "dirty" | "missing" | "other";
 
@@ -552,6 +554,9 @@ export default function CleanerMobilePortal() {
   const [sendStaffMessageM, { isLoading: sendingMsg }] = useSendStaffMessageMutation();
   const [msgDraft, setMsgDraft] = useState("");
   const unreadMsgs = conversation?.unread_count ?? 0;
+  // Team Chat (all cleaners + office) — unread count for the menu.
+  const { data: teamSummary } = useGetTeamChatSummaryQuery(undefined, { skip: !myId, pollingInterval: 30000 });
+  const teamUnread = teamSummary?.unread_count ?? 0;
 
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -588,6 +593,7 @@ export default function CleanerMobilePortal() {
   const openNotification = (n: Notification) => {
     readNotification(n);
     if (n.rawType === "staff_message") { setScreen("messages"); return; }
+    if (n.rawType === "team_message") { setScreen("team"); return; }
 
     const ref = bookingRefFrom(n);
     const room = ref ? today.find((r) => sameBookingRef(r.bookingRef, ref)) : undefined;
@@ -715,7 +721,7 @@ export default function CleanerMobilePortal() {
               background: C.bg, color: C.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0,
             }}>
               <Menu className="w-6 h-6" strokeWidth={2} />
-              {unreadMsgs > 0 && (
+              {(unreadMsgs > 0 || teamUnread > 0) && (
                 <span style={{ position: "absolute", top: 8, right: 8, width: 10, height: 10, borderRadius: "50%", background: C.gold, border: `2px solid ${C.bg}` }} />
               )}
             </button>
@@ -1468,6 +1474,31 @@ export default function CleanerMobilePortal() {
             reply bar sits right above the on-screen keyboard. The floating tab
             bar stays visible; the reply bar's bottom padding reserves its
             space (see TAB_BAR_CLEARANCE) so it never covers the text box. */}
+        {/* ═════════ TEAM CHAT — every cleaner + the office ═════════ */}
+        {screen === "team" && (
+          <div className="dlx-screen" style={{ minHeight: "100dvh", background: C.bg }}>
+            <div style={{
+              position: "sticky", top: 0, zIndex: 5, background: C.card, borderBottom: `1px solid ${C.line}`,
+              padding: `calc(env(safe-area-inset-top, 0px) + 10px) 12px 10px 6px`,
+              display: "flex", alignItems: "center", gap: 10,
+            }}>
+              <button type="button" onClick={() => setScreen("home")} aria-label={t.back} style={{
+                width: 44, height: 44, border: 0, borderRadius: "50%", background: "transparent",
+                color: C.ink, display: "grid", placeItems: "center", cursor: "pointer", flexShrink: 0,
+              }}>
+                <ChevronLeft className="w-7 h-7" strokeWidth={2} />
+              </button>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.2 }}>Team Chat</div>
+                <div style={{ fontSize: 13, color: C.muted }}>{lang === "tl" ? "Lahat ng cleaner + opisina" : "All cleaners + the office"}</div>
+              </div>
+            </div>
+            <div style={{ padding: "12px 10px calc(env(safe-area-inset-bottom, 0px) + 24px)" }}>
+              <TeamChat lang={lang} big onOpenStock={() => setScreen("stock")} />
+            </div>
+          </div>
+        )}
+
         {screen === "messages" && (
           <div className="dlx-screen" style={{ height: "100dvh", display: "flex", flexDirection: "column", background: C.bg }}>
             {/* Header */}
@@ -1644,6 +1675,7 @@ export default function CleanerMobilePortal() {
                     const icon =
                       n.rawType === "cleaning_rejected" ? { bg: C.violetBg, fg: C.violetInk, Icon: AlertTriangle }
                       : n.rawType === "staff_message" ? { bg: C.cream, fg: C.goldInk, Icon: MessageSquare }
+                      : n.rawType === "team_message" ? { bg: C.cream, fg: C.goldInk, Icon: Users }
                       : n.rawType === "cleaning_assignment" ? { bg: C.greenBg, fg: C.greenInk, Icon: CheckCircle2 }
                       : { bg: C.cream, fg: C.goldInk, Icon: Bell };
                     const Icon = icon.Icon;
@@ -1844,6 +1876,7 @@ export default function CleanerMobilePortal() {
               {([
                 { id: "home" as Screen, label: t.tabTasks, Icon: ClipboardList, go: () => setScreen("home"), count: 0 },
                 { id: "stock" as Screen, label: t.roomSupplies, Icon: Package, go: () => setScreen("stock"), count: 0 },
+                { id: "team" as Screen, label: "Team Chat", Icon: Users, go: () => setScreen("team"), count: teamUnread },
                 { id: "messages" as Screen, label: t.tabMsg, Icon: MessageSquare, go: openMessages, count: unreadMsgs },
                 { id: "problem" as Screen, label: t.report, Icon: AlertTriangle, go: openProblem, count: 0 },
                 // Notifications open from the bell in the top bar.
