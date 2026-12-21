@@ -33,6 +33,15 @@ import {
   type PromotionRecord,
 } from "@/app/admin/csr/actions";
 import NewBookingWizard from "@/components/admin/NewBookingWizard";
+import CsrCleaningBoard from "@/components/admin/CsrCleaningBoard";
+import { stayKind, fmt12h, COLOR as STAY_COLOR, type StayKind } from "@/lib/ownerCalendarDay";
+
+// Stay-type chips on the booking calendar — same colours as the Owner calendar.
+const STAY_STYLE: Record<StayKind, { label: string; short: string; bg: string; fg: string; icon: string }> = {
+  daycation:   { label: "Daycation",   short: "Day",       bg: STAY_COLOR.day,   fg: "#2c1f14", icon: "☀" },
+  nightcation: { label: "Nightcation", short: "Night",     bg: STAY_COLOR.night, fg: "#faf7f1", icon: "☾" },
+  overnight:   { label: "Overnight",   short: "Overnight", bg: STAY_COLOR.full,  fg: "#ffffff", icon: "★" },
+};
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import {
   LayoutDashboard, CalendarDays, MessageSquare, Bell,
@@ -40,7 +49,7 @@ import {
   Clock, Users, ChevronDown, CreditCard, Package, Wrench,
   BarChart2, MapPin, Plus, FileText, AlertCircle,
   Mail, Shield, PhilippinePeso, CheckCircle2, Trash2,
-  Pencil, ImageIcon, MessageCircleQuestion,
+  Pencil, ImageIcon, MessageCircleQuestion, Sparkles, PackageSearch, Boxes,
 } from "lucide-react";
 import { useSignedInStaff } from "@/components/admin/useSignedInStaff";
 
@@ -90,9 +99,8 @@ export default function CSRDashboard() {
   const [activeNav, setActiveNav] = useState("Overview");
   const [bkTab, setBkTab] = useState<"all" | "calendar">("all");
   const [payTab, setPayTab] = useState<"payments" | "deposits" | "discounts" | "promotions">("payments");
-  const [opsTab, setOpsTab] = useState<"deliverables" | "cleaning" | "roomstock" | "inventory">("deliverables");
+  const [opsTab, setOpsTab] = useState<"deliverables" | "cleaning" | "roomstock" | "inventory">("cleaning");
   const [msgTab, setMsgTab] = useState<"team" | "private">("team");
-  const [cleanFilter, setCleanFilter] = useState<"open" | "all">("open");
   const [filterStatus, setFilterStatus] = useState("all");
 
   // Live clock for the header (Manila time — the property's timezone). Was a
@@ -561,48 +569,50 @@ export default function CSRDashboard() {
   const daysInMonth = new Date(calY, calM + 1, 0).getDate();
   const calOffset = new Date(calY, calM, 1).getDay();
   const liveBookings = bookings.filter((b) => b.status !== "rejected" && b.status !== "cancelled");
-  const onDay = (v: unknown, day: number) => {
-    if (!v) return false;
-    const dt = new Date(String(v));
-    return dt.getDate() === day && dt.getMonth() === calM && dt.getFullYear() === calY;
-  };
+  // Every booking touching each date, tagged with its stay type (from the
+  // check-in/out clock times — the booking table has no stay_type column; same
+  // rule as the Owner calendar) and whether the date is its check-in, check-out
+  // or a middle day of a multi-night stay.
+  type CalEntry = { b: typeof bookings[number]; kind: StayKind; isCheckIn: boolean; isCheckOut: boolean; isMiddle: boolean };
+  const dayEntries: Record<number, CalEntry[]> = {};
+  for (const b of liveBookings) {
+    if (!b.rawCheckIn) continue;
+    const start = new Date(String(b.rawCheckIn)); start.setHours(0, 0, 0, 0);
+    const endRaw = b.rawCheckOut ? new Date(String(b.rawCheckOut)) : start;
+    const end = isNaN(endRaw.getTime()) ? start : endRaw; end.setHours(0, 0, 0, 0);
+    if (isNaN(start.getTime())) continue;
+    const kind = stayKind(b.checkInTime, b.checkOutTime);
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      if (d.getFullYear() !== calY || d.getMonth() !== calM) continue;
+      const isCheckIn = d.getTime() === start.getTime();
+      const isCheckOut = d.getTime() === end.getTime() && end.getTime() !== start.getTime();
+      (dayEntries[d.getDate()] = dayEntries[d.getDate()] || []).push({ b, kind, isCheckIn, isCheckOut, isMiddle: !isCheckIn && !isCheckOut });
+    }
+  }
+  // Daytime first, then night — the order the stays happen in.
+  const KIND_ORDER: Record<StayKind, number> = { daycation: 0, overnight: 1, nightcation: 2 };
   const calendarData = Array.from({ length: daysInMonth }, (_, i) => {
     const day = i + 1;
-    const ins = liveBookings.filter((b) => onDay(b.rawCheckIn, day));
-    const outs = liveBookings.filter((b) => onDay(b.rawCheckOut, day));
-    return { day, ins, outs };
+    const all = (dayEntries[day] || []).slice().sort((a, b) =>
+      (a.isCheckOut === b.isCheckOut ? 0 : a.isCheckOut ? -1 : 1) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+    // What occupies the unit that date (a 5AM Nightcation checkout doesn't).
+    const shown = all.filter((e) => !(e.kind === "nightcation" && e.isCheckOut));
+    return { day, all, shown };
   });
   const isToday = (day: number) => { const t = new Date(); return t.getDate() === day && t.getMonth() === calM && t.getFullYear() === calY; };
 
-  // Cleaners — live cleaning tasks (from booking_cleaning)
-  const CLEANING_LABEL: Record<string, { label: string; fg: string; bg: string }> = {
-    pending:               { label: "Unassigned",          fg: "#92400e", bg: "#fef3c7" },
-    assigned:              { label: "Assigned",            fg: "#1e40af", bg: "#dbeafe" },
-    "in-progress":         { label: "In progress",         fg: "#8a6a2f", bg: "#F7F0E3" },
-    "awaiting-inspection": { label: "Awaiting inspection", fg: "#5b21b6", bg: "#ede9fe" },
-    ready:                 { label: "Ready",               fg: "#065f46", bg: "#d1fae5" },
-    cleaned:               { label: "Cleaned",             fg: "#065f46", bg: "#d1fae5" },
-    inspected:             { label: "Inspected",           fg: "#065f46", bg: "#d1fae5" },
-  };
+  // Cleaning tasks — only for the counts on Overview and the Operations cards;
+  // the Cleaning tab itself is CsrCleaningBoard. Same rules as the board
+  // (tasks for not-yet-confirmed bookings aren't work yet) so numbers agree.
   const DONE_CLEANING = new Set(["ready", "cleaned", "inspected"]);
-  const { data: cleaningTasksData } = useGetCleaningTasksQuery();
-  const cleanerAssignments = toRows(cleaningTasksData).map((t) => {
-    // When the room is due: the scheduled slot if set, else the guest's checkout.
-    const due = t.scheduled_for ? new Date(String(t.scheduled_for)) : t.check_out_date ? new Date(String(t.check_out_date)) : null;
-    return {
+  const { data: cleaningTasksData } = useGetCleaningTasksQuery(undefined, { pollingInterval: 30000 });
+  const cleanerAssignments = toRows(cleaningTasksData)
+    .filter((t) => t.booking_status !== "pending")
+    .map((t) => ({
       id: String(t.cleaning_id ?? ""),
-      booking: String(t.booking_id ?? ""),
       cleaner: `${t.cleaner_first_name ?? ""} ${t.cleaner_last_name ?? ""}`.trim() || "Unassigned",
-      haven: String(t.haven ?? "—"),
-      guest: `${t.guest_first_name ?? ""} ${t.guest_last_name ?? ""}`.trim(),
-      due,
-      dueLabel: due
-        ? `${due.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}${t.scheduled_for ? ` · ${due.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : t.check_out_time ? ` · after ${t.check_out_time} checkout` : ""}`
-        : "—",
       status: String(t.cleaning_status ?? "pending"),
-      openIssues: Number(t.open_issue_count ?? 0),
-    };
-  });
+    }));
 
   return (
     <div className="min-h-screen" style={{ backgroundColor: "#ffffff", zoom: "1.1" }}>
@@ -1016,7 +1026,7 @@ export default function CSRDashboard() {
             </div>
             </>)}
             {bkTab === "calendar" && (<>
-            <PanelHead title="Booking calendar" sub="Check-ins and check-outs — click a day to see who" />
+            <PanelHead title="Booking calendar" sub="Every booking by stay type (Daycation, Nightcation, Overnight) and status — click a day for details" />
             <div className="grid grid-cols-1 xl:grid-cols-[1fr_320px] gap-6">
             <div className="border p-4 sm:p-6" style={{ borderColor: "#ece5d4" }}>
               <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
@@ -1031,12 +1041,25 @@ export default function CSRDashboard() {
                   <button type="button" onClick={() => { const d = new Date(); setCalMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setCalSelected(d.getDate()); }}
                     className="px-3 py-1 text-xs border cursor-pointer" style={{ borderColor: "#e0d8c8", color: "#6b6358" }}>Today</button>
                 </div>
-                <div className="flex items-center gap-4 text-xs">
-                  <div className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: "#10b981" }} />Check-in</div>
-                  <div className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-full inline-block" style={{ backgroundColor: "#B07848" }} />Check-out</div>
-                </div>
               </div>
-              <div className="grid grid-cols-7 gap-1 mb-2">
+
+              {/* Legend — stay types (chip colour) and booking status (dot colour) */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-4 text-xs" style={{ color: "#5a4a3a" }}>
+                {(Object.keys(STAY_STYLE) as StayKind[]).map((k) => (
+                  <span key={k} className="inline-flex items-center gap-1.5">
+                    <span className="inline-flex items-center justify-center rounded" style={{ width: 18, height: 14, background: STAY_STYLE[k].bg, color: STAY_STYLE[k].fg, fontSize: 9 }}>{STAY_STYLE[k].icon}</span>
+                    {STAY_STYLE[k].label}
+                  </span>
+                ))}
+                <span className="hidden sm:inline" style={{ width: 1, height: 14, background: "#e0d8c8" }} />
+                {["pending", "awaiting-payment", "down-paid", "confirmed", "checked-in", "checked-out"].map((s) => (
+                  <span key={s} className="inline-flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full" style={{ background: statusConfig[s].dot }} />{statusConfig[s].label}
+                  </span>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-7 gap-1 mb-1">
                 {calendarDays.map((d) => (
                   <div key={d} className="text-center text-xs font-semibold py-2" style={{ color: "#8B6344" }}>{d}</div>
                 ))}
@@ -1046,25 +1069,43 @@ export default function CSRDashboard() {
                 {calendarData.map((cell) => {
                   const today = isToday(cell.day);
                   const selected = calSelected === cell.day;
-                  const hasIn = cell.ins.length > 0;
-                  const hasOut = cell.outs.length > 0;
+                  const visible = cell.shown.slice(0, 3);
+                  const more = cell.shown.length - visible.length;
                   return (
                     <button type="button" key={cell.day} onClick={() => setCalSelected(cell.day)}
-                      aria-label={`${cell.day}: ${cell.ins.length} check-in, ${cell.outs.length} check-out`}
+                      aria-label={`${cell.day}: ${cell.shown.length ? cell.shown.map((e) => `${STAY_STYLE[e.kind].label} ${(statusConfig[e.b.status] || statusConfig.pending).label}`).join(", ") : "free"}`}
                       aria-pressed={selected}
-                      className="aspect-square flex flex-col items-center justify-center rounded-xl text-sm font-medium cursor-pointer transition-all"
+                      className="flex flex-col items-stretch text-left cursor-pointer transition-colors min-h-[64px] sm:min-h-[96px] p-1 sm:p-1.5"
                       style={{
-                        backgroundColor: selected ? "#1f1b16" : today ? "#B07848" : hasIn ? "#ecfdf5" : hasOut ? "#F7F0E3" : "transparent",
-                        color: selected || today ? "#ffffff" : "#1a1a1a",
-                        border: `1px solid ${hasIn ? "#6ee7b7" : hasOut ? "#D4BFA0" : "transparent"}`,
+                        background: selected ? "#faf7f1" : "#ffffff",
+                        border: `1px solid ${selected ? "#1f1b16" : "#ece5d4"}`,
                       }}>
-                      {cell.day}
-                      {(hasIn || hasOut) && (
-                        <span className="flex gap-0.5 mt-0.5">
-                          {hasIn && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "#10b981" }} />}
-                          {hasOut && <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: selected || today ? "#ffffff" : "#B07848" }} />}
+                      <span className="flex items-center justify-between mb-1">
+                        <span className="grid place-items-center text-xs font-semibold"
+                          style={{ width: 22, height: 22, borderRadius: "50%", background: today ? "#B07848" : "transparent", color: today ? "#fff" : "#1a1a1a" }}>
+                          {cell.day}
                         </span>
-                      )}
+                      </span>
+                      <span className="flex flex-col gap-0.5">
+                        {visible.map((e) => {
+                          const s = STAY_STYLE[e.kind];
+                          const st = statusConfig[e.b.status] || statusConfig.pending;
+                          const timing = e.isMiddle ? "cont." : e.isCheckOut ? `out ${fmt12h(e.b.checkOutTime)}` : fmt12h(e.b.checkInTime);
+                          return (
+                            <span key={`${e.b.id}-${cell.day}`}
+                              title={`${s.label} · ${e.b.guest} · ${st.label}${timing ? ` · ${timing}` : ""}`}
+                              className="flex items-center gap-1 rounded-sm overflow-hidden"
+                              style={{ background: s.bg, color: s.fg, opacity: e.isMiddle ? 0.6 : 1, padding: "1px 4px", minHeight: 8 }}>
+                              {/* Phones: just the coloured bar + status dot. */}
+                              <span className="hidden sm:inline text-[10px] leading-4 truncate flex-1 min-w-0">
+                                {s.icon} {s.short}{timing ? ` · ${timing}` : ""}
+                              </span>
+                              <span className="w-2 h-2 rounded-full flex-shrink-0 ml-auto" style={{ background: st.dot, boxShadow: "0 0 0 1.5px #fff" }} />
+                            </span>
+                          );
+                        })}
+                        {more > 0 && <span className="text-[10px]" style={{ color: "#8B6344" }}>+{more} more</span>}
+                      </span>
                     </button>
                   );
                 })}
@@ -1073,34 +1114,59 @@ export default function CSRDashboard() {
             {/* Day detail */}
             <div className="border p-5" style={{ borderColor: "#ece5d4" }}>
               {calSelected == null ? (
-                <p className="text-sm" style={{ color: "#8B6344" }}>Pick a day to see its check-ins and check-outs.</p>
+                <p className="text-sm" style={{ color: "#8B6344" }}>Pick a day to see its bookings — stay type, times and status.</p>
               ) : (() => {
                 const cell = calendarData[calSelected - 1];
                 const label = new Date(calY, calM, calSelected).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
-                const Row = ({ b, kind }: { b: typeof bookings[number]; kind: "in" | "out" }) => {
-                  const st = statusConfig[b.status] || statusConfig.pending;
-                  return (
-                    <button type="button" onClick={() => setViewBooking(b)} className="w-full text-left flex items-center gap-3 py-2.5 cursor-pointer" style={{ borderBottom: "1px solid #f3eee2" }}>
-                      <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: kind === "in" ? "#10b981" : "#B07848" }} />
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-sm truncate" style={{ color: "#1a1a1a" }}>{b.guest}</span>
-                        <span className="block text-xs" style={{ color: "#8B6344" }}>{kind === "in" ? `In ${b.checkInTime || ""}` : `Out ${b.checkOutTime || ""}`} · {b.displayId}</span>
-                      </span>
-                      <span className="text-[11px] flex-shrink-0" style={{ color: st.dot }}>{st.label}</span>
-                    </button>
-                  );
-                };
+                const kinds = new Set((cell?.shown ?? []).map((e) => e.kind));
+                // Which halves of the day are taken: Daycation = 7AM–5PM; Nightcation
+                // or an Overnight check-in/continuing = 7PM onward; an Overnight
+                // checkout holds the daytime until it leaves.
+                const dayTaken = (cell?.shown ?? []).some((e) => e.kind === "daycation" || (e.kind === "overnight" && !e.isCheckIn));
+                const nightTaken = (cell?.shown ?? []).some((e) => e.kind === "nightcation" || (e.kind === "overnight" && !e.isCheckOut));
+                const availability = dayTaken && nightTaken ? { text: "Fully booked", bg: "#faf7f1", fg: "#1f1b16" }
+                  : dayTaken ? { text: "Night still free (Nightcation / Overnight check-in)", bg: "#F1F5EE", fg: "#4a6a3a" }
+                  : nightTaken ? { text: "Daytime still free (Daycation)", bg: "#F1F5EE", fg: "#4a6a3a" }
+                  : { text: "Free all day", bg: "#F1F5EE", fg: "#4a6a3a" };
                 return (
                   <>
-                    <h4 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 18, color: "#1f1b16", marginBottom: 12 }}>{label}</h4>
-                    {!cell || (cell.ins.length === 0 && cell.outs.length === 0) ? (
-                      <p className="text-sm" style={{ color: "#8B6344" }}>No check-ins or check-outs.</p>
-                    ) : (
-                      <>
-                        {cell.ins.map((b) => <Row key={`in-${b.id}`} b={b} kind="in" />)}
-                        {cell.outs.map((b) => <Row key={`out-${b.id}`} b={b} kind="out" />)}
-                      </>
-                    )}
+                    <h4 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 18, color: "#1f1b16", marginBottom: 8 }}>{label}</h4>
+                    <div className="text-xs font-medium px-3 py-2 mb-3" style={{ background: availability.bg, color: availability.fg }}>
+                      {availability.text}{kinds.size > 0 ? ` · ${[...kinds].map((k) => STAY_STYLE[k].label).join(" + ")}` : ""}
+                    </div>
+                    {!cell || cell.all.length === 0 ? (
+                      <p className="text-sm" style={{ color: "#8B6344" }}>No bookings on this day.</p>
+                    ) : cell.all.map((e) => {
+                      const s = STAY_STYLE[e.kind];
+                      const st = statusConfig[e.b.status] || statusConfig.pending;
+                      const moment = e.isMiddle ? "Guest staying (continuing)"
+                        : e.isCheckIn && e.isCheckOut ? "Check-in & check-out"
+                        : e.isCheckIn ? `Check-in ${fmt12h(e.b.checkInTime)}`
+                        : `Check-out ${fmt12h(e.b.checkOutTime)}`;
+                      return (
+                        <div key={`${e.b.id}-d`} className="py-3" style={{ borderBottom: "1px solid #f3eee2" }}>
+                          <button type="button" onClick={() => setViewBooking(e.b)} className="w-full text-left cursor-pointer">
+                            <span className="flex items-center gap-2 mb-1">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-sm" style={{ background: s.bg, color: s.fg }}>{s.icon} {s.label}</span>
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ background: st.bg, color: st.color }}>
+                                <span className="w-1.5 h-1.5 rounded-full" style={{ background: st.dot }} />{st.label}
+                              </span>
+                            </span>
+                            <span className="block text-sm truncate" style={{ color: "#1a1a1a" }}>{e.b.guest}</span>
+                            <span className="block text-xs" style={{ color: "#8B6344" }}>
+                              {moment} · {fmt12h(e.b.checkInTime)}–{fmt12h(e.b.checkOutTime)} · {e.b.displayId}
+                            </span>
+                          </button>
+                          {/* The next step for this booking, right from the calendar. */}
+                          <div className="flex gap-1.5 mt-2">
+                            {e.b.status === "pending" && <button type="button" onClick={() => openApproval(e.b)} className="px-2.5 py-1 text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#d1fae5", color: "#065f46", borderColor: "#6ee7b7" }}>Approve</button>}
+                            {e.b.status === "down-paid" && <button type="button" onClick={() => openApprovalFinal(e.b)} className="px-2.5 py-1 text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#d1fae5", color: "#065f46", borderColor: "#6ee7b7" }}>Approve</button>}
+                            {e.b.status === "confirmed" && e.isCheckIn && <button type="button" onClick={() => openCheckIn(e.b)} className="px-2.5 py-1 text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#F7F0E3", color: "#B07848", borderColor: "#D4BFA0" }}>Check in</button>}
+                            {e.b.status === "checked-in" && (e.isCheckOut || (e.isCheckIn && e.kind !== "overnight")) && <button type="button" onClick={() => checkOutBooking(e.b.id)} className="px-2.5 py-1 text-xs font-medium border cursor-pointer" style={{ backgroundColor: "#f3f4f6", color: "#374151", borderColor: "#d1d5db" }}>Check out</button>}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </>
                 );
               })()}
@@ -1363,11 +1429,46 @@ export default function CSRDashboard() {
 
           {/* ── Operations ── */}
           {activeNav === "Operations" && (<>
+            {(() => {
+              // At-a-glance: what needs doing across the unit's operations.
+              // Each card opens the tab where you act on it.
+              const openTasks = cleanerAssignments.filter((t) => !DONE_CLEANING.has(t.status));
+              const needCleaner = openTasks.filter((t) => t.cleaner === "Unassigned").length;
+              const toInspect = cleanerAssignments.filter((t) => t.status === "awaiting-inspection").length;
+              const pendingDeliv = deliverables.filter((d) => d.status !== "delivered").length;
+              const lowStock = inventory.filter((i) => i.status !== "ok").length;
+              const cards: { id: typeof opsTab; label: string; value: number; note: string; Icon: React.ElementType; alert: boolean }[] = [
+                { id: "cleaning", label: "Rooms to clean", value: openTasks.length, note: needCleaner > 0 ? `${needCleaner} need a cleaner` : toInspect > 0 ? `${toInspect} to check & approve` : "All have a cleaner", Icon: Sparkles, alert: needCleaner > 0 || toInspect > 0 },
+                { id: "roomstock", label: "Supply requests", value: openRestock, note: openRestock > 0 ? "From cleaners — waiting on you" : "Nothing requested", Icon: PackageSearch, alert: openRestock > 0 },
+                { id: "deliverables", label: "Deliverables", value: pendingDeliv, note: pendingDeliv > 0 ? "Not delivered yet" : "All delivered", Icon: Package, alert: pendingDeliv > 0 },
+                { id: "inventory", label: "Low stock", value: lowStock, note: lowStock > 0 ? "Items to reorder" : "Stockroom OK", Icon: Boxes, alert: lowStock > 0 },
+              ];
+              return (
+                <div className="grid grid-cols-2 xl:grid-cols-4 gap-3 mb-6">
+                  {cards.map((c) => {
+                    const on = opsTab === c.id;
+                    return (
+                      <button key={c.id} type="button" onClick={() => setOpsTab(c.id)} aria-pressed={on}
+                        className="text-left p-4 cursor-pointer transition-colors"
+                        style={{ border: `1px solid ${on ? "#1f1b16" : c.alert ? "#fdba74" : "#ece5d4"}`, background: on ? "#faf7f1" : "#ffffff", boxShadow: on ? "inset 0 -3px 0 #1f1b16" : "none" }}>
+                        <span className="flex items-center justify-between mb-3">
+                          <c.Icon className="w-[18px] h-[18px]" strokeWidth={1.7} style={{ color: c.alert ? "#c2410c" : "#2f7d55" }} />
+                          {c.alert && <span className="w-2 h-2 rounded-full" style={{ background: "#ea580c" }} />}
+                        </span>
+                        <span className="block" style={{ fontFamily: "'Geist Mono', ui-monospace, monospace", fontSize: 24, fontWeight: 500, lineHeight: 1, color: "#1f1b16" }}>{c.value}</span>
+                        <span className="block text-sm mt-1.5" style={{ color: "#1f1b16" }}>{c.label}</span>
+                        <span className="block text-xs mt-0.5" style={{ color: c.alert ? "#c2410c" : "#8a8276" }}>{c.note}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              );
+            })()}
             <SubTabs tabs={[
-              { id: "deliverables", label: "Deliverables" },
-              { id: "cleaning", label: "Cleaning" },
-              { id: "roomstock", label: openRestock > 0 ? `Room Stock · ${openRestock} open` : "Room Stock" },
-              { id: "inventory", label: "Inventory" },
+              { id: "cleaning", label: "Cleaning & cleaners" },
+              { id: "roomstock", label: openRestock > 0 ? `Room supplies · ${openRestock}` : "Room supplies" },
+              { id: "deliverables", label: "Guest deliverables" },
+              { id: "inventory", label: "Stockroom inventory" },
             ]} active={opsTab} onPick={(id) => setOpsTab(id as typeof opsTab)} />
             {opsTab === "roomstock" && (<>
               <PanelHead title="Room Stock" sub="Supplies in the unit and what cleaners have asked for — move requests Pending → Processing → Completed" />
@@ -1421,67 +1522,8 @@ export default function CSRDashboard() {
             </div>
             </>)}
             {opsTab === "cleaning" && (<>
-            <PanelHead title="Cleaning" sub="Turnover cleans after each checkout" />
-            {(() => {
-              // "Open" = not finished yet, soonest first. "All" = full history, newest first.
-              const shown = cleanFilter === "open"
-                ? cleanerAssignments.filter((ca) => !DONE_CLEANING.has(ca.status))
-                    .sort((a, b) => (a.due?.getTime() ?? Infinity) - (b.due?.getTime() ?? Infinity))
-                : cleanerAssignments;
-              const todayKey = new Date().toDateString();
-              return (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-                    <div>
-                      <h2 style={{ fontFamily: "'Instrument Serif', Georgia, serif", fontWeight: 400, fontSize: 20, lineHeight: 1, color: "#1f1b16" }}>Cleaner Assignments</h2>
-                      <p className="text-sm" style={{ color: "#8B6344" }}>
-                        {cleanFilter === "open" ? `${shown.length} not finished yet` : `${shown.length} cleans in total`}
-                      </p>
-                    </div>
-                    <div className="flex" style={{ gap: 6 }}>
-                      {([["open", "To do"], ["all", "All"]] as const).map(([id, label]) => (
-                        <button key={id} type="button" onClick={() => setCleanFilter(id)} className="cursor-pointer"
-                          style={{ padding: "7px 14px", fontSize: 12, border: `1px solid ${cleanFilter === id ? "#1f1b16" : "#e0d8c8"}`, background: cleanFilter === id ? "#1f1b16" : "transparent", color: cleanFilter === id ? "#faf7f1" : "#6b6358" }}>
-                          {label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {shown.length === 0 ? (
-                    <div className="border p-8 text-center text-sm" style={{ borderColor: "#ece5d4", color: "#8B6344" }}>
-                      {cleanFilter === "open" ? "No open cleaning tasks — every room is ready." : "No cleaning tasks yet."}
-                    </div>
-                  ) : shown.map((ca) => {
-                    const st = CLEANING_LABEL[ca.status] || { label: ca.status, fg: "#374151", bg: "#f3f4f6" };
-                    const dueToday = ca.due?.toDateString() === todayKey;
-                    return (
-                      <div key={ca.id} className="border p-4 sm:p-5 flex flex-wrap sm:flex-nowrap items-center gap-4" style={{ borderColor: dueToday && !DONE_CLEANING.has(ca.status) ? "#fdba74" : "#ece5d4" }}>
-                        <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: ca.cleaner === "Unassigned" ? "#fef3c7" : "#F7F0E3" }}>
-                          <span className="text-sm font-bold" style={{ color: ca.cleaner === "Unassigned" ? "#92400e" : "#B07848" }}>
-                            {ca.cleaner === "Unassigned" ? "?" : ca.cleaner.split(" ").map((n) => n[0]).join("").slice(0, 2)}
-                          </span>
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="font-semibold text-sm" style={{ color: ca.cleaner === "Unassigned" ? "#92400e" : "#1a1a1a" }}>{ca.cleaner}</p>
-                          <p className="text-xs truncate" style={{ color: "#8B6344" }}>
-                            {ca.haven}{ca.booking ? ` · ${ca.booking}` : ""}{ca.guest ? ` · after ${ca.guest}` : ""}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs mt-1" style={{ color: dueToday ? "#c2410c" : "#8a8276" }}>
-                            <span className="inline-flex items-center gap-1.5"><Clock className="w-3 h-3" />{dueToday ? "Today · " : ""}{ca.dueLabel}</span>
-                            {ca.openIssues > 0 && (
-                              <span className="inline-flex items-center gap-1" style={{ color: "#ea580c" }}><AlertCircle className="w-3 h-3" />{ca.openIssues} open issue{ca.openIssues === 1 ? "" : "s"}</span>
-                            )}
-                          </div>
-                        </div>
-                        <span className="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap" style={{ backgroundColor: st.bg, color: st.fg }}>
-                          {st.label}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              );
-            })()}
+            <PanelHead title="Cleaning & cleaners" sub="Who is attending each room after checkout — assign or swap a cleaner, then check and approve their work" />
+            <CsrCleaningBoard />
             </>)}
             {opsTab === "inventory" && (<>
             <div className="flex items-center justify-between mb-6">

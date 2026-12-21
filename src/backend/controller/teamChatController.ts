@@ -94,8 +94,8 @@ export async function getTeamChatSummary(viewer: TeamViewer) {
 export async function getTeamChat(viewer: TeamViewer, markRead: boolean): Promise<TeamChatSnapshot> {
   if (markRead) {
     await pool.query(
-      `INSERT INTO team_message_reads (employee_id, last_read_at) VALUES ($1::uuid, NOW())
-       ON CONFLICT (employee_id) DO UPDATE SET last_read_at = NOW()`,
+      `INSERT INTO team_message_reads (employee_id, last_read_at) VALUES ($1::uuid, clock_timestamp())
+       ON CONFLICT (employee_id) DO UPDATE SET last_read_at = clock_timestamp()`,
       [viewer.id],
     );
   }
@@ -120,15 +120,18 @@ export async function postTeamMessage(viewer: TeamViewer, rawText: unknown, rawT
   const lastAt = previous.rows[0]?.at ? new Date(previous.rows[0].at).getTime() : 0;
 
   const inserted = await pool.query(
-    `INSERT INTO team_messages (sender_id, sender_name, sender_role, message_text, tag)
-     VALUES ($1::uuid, $2, $3, $4, $5)
+    // clock_timestamp(), not the NOW() default: NOW() is frozen per transaction,
+    // so a message and a read marker written at "the same" NOW() would compare
+    // equal and the message would never count as unread.
+    `INSERT INTO team_messages (sender_id, sender_name, sender_role, message_text, tag, created_at)
+     VALUES ($1::uuid, $2, $3, $4, $5, clock_timestamp())
      RETURNING ${COLUMNS}`,
     [viewer.id, viewer.name, viewer.role, text, tag],
   );
   // Your own message is read by definition.
   await pool.query(
-    `INSERT INTO team_message_reads (employee_id, last_read_at) VALUES ($1::uuid, NOW())
-     ON CONFLICT (employee_id) DO UPDATE SET last_read_at = NOW()`,
+    `INSERT INTO team_message_reads (employee_id, last_read_at) VALUES ($1::uuid, clock_timestamp())
+     ON CONFLICT (employee_id) DO UPDATE SET last_read_at = clock_timestamp()`,
     [viewer.id],
   );
 
@@ -147,7 +150,7 @@ export async function postTeamMessage(viewer: TeamViewer, rawText: unknown, rawT
 export async function setNeedResolved(viewer: TeamViewer, messageId: string, resolved: boolean): Promise<TeamMessage> {
   const res = await pool.query(
     `UPDATE team_messages
-        SET resolved_at      = CASE WHEN $2::boolean THEN NOW() ELSE NULL END,
+        SET resolved_at      = CASE WHEN $2::boolean THEN clock_timestamp() ELSE NULL END,
             resolved_by      = CASE WHEN $2::boolean THEN $3::uuid ELSE NULL END,
             resolved_by_name = CASE WHEN $2::boolean THEN $4 ELSE NULL END
       WHERE id = $1::uuid AND tag = 'need'
