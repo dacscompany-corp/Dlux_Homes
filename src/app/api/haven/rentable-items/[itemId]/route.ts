@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 interface RouteContext {
   params: Promise<{ itemId: string }>;
 }
 
 export async function PUT(req: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  // Owner only (the haven wizard). This write used to be open to anyone.
+  const guard = await requireOwner();
+  if (!guard.ok) return guard.response;
   try {
     const { itemId } = await params;
     const body = await req.json();
@@ -47,6 +51,9 @@ export async function PUT(req: NextRequest, { params }: RouteContext): Promise<N
 }
 
 export async function DELETE(_req: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  // Owner only (the haven wizard). This write used to be open to anyone.
+  const guard = await requireOwner();
+  if (!guard.ok) return guard.response;
   try {
     const { itemId } = await params;
     await pool.query(

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -52,6 +53,9 @@ export async function GET(_req: NextRequest, { params }: RouteContext): Promise<
 // POST /api/haven/:id/addon-categories
 // Body: { name, icon?, sort_order? }
 export async function POST(req: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  // Owner only (the haven wizard). This write used to be open to anyone.
+  const guard = await requireOwner();
+  if (!guard.ok) return guard.response;
   try {
     const { id } = await params;
     const { name, icon, sort_order } = await req.json();

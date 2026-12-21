@@ -164,11 +164,12 @@ choice decides whether they are charged.
 ambiguity. These Terms use "under 7 free / 7 and above counted" consistently;
 the picker label should be corrected to "6 & under" to match.
 
-**B.4 — Long-stay night bands differ between the docs and the code.**
-[agent_docs/business-rules.md](agent_docs/business-rules.md) describes three
-tiers at 5 / 12 / 20 nights;
-[src/lib/pricing.ts](src/lib/pricing.ts) implements four at 3 / 11 / 18 / 26.
-§6.3 deliberately avoids naming the bands until this is reconciled.
+**B.4 — Long-stay night bands (doc fixed 2026-12-21).**
+[agent_docs/business-rules.md](agent_docs/business-rules.md) used to describe
+the superseded July bundles (three tiers at 5 / 12 / 20 nights). It now matches
+[src/lib/pricing.ts](src/lib/pricing.ts): four tiers at 3 / 11 / 18 / 26 nights.
+§6.3 still avoids naming the bands; name them there once the owner confirms
+3 / 11 / 18 / 26 is the rule to publish.
 
 **B.5 — Refund timing in §7.7 is a placeholder.** "Ordinarily within 7 working
 days" is a reasonable commitment, but confirm it is one the owner can meet

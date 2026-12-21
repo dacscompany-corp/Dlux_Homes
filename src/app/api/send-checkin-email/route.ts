@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { contactBlockHtml } from '@/backend/utils/emailContact';
+import { requireInternalCall } from "@/backend/utils/internalCall";
+import { escapeHtml } from "@/backend/utils/escapeHtml";
 import {
   RULE_SECTIONS,
   DUTY_HEADLINE,
@@ -153,7 +155,7 @@ export function renderCheckinEmailHtml(bookingData: CheckinEmailData): string {
 
             <!-- Body -->
             <div style="padding:28px 32px 4px;">
-              <p style="font-size:16px;font-weight:600;color:#2b1b12;margin:0 0 6px;">Welcome, ${guestName}!</p>
+              <p style="font-size:16px;font-weight:600;color:#2b1b12;margin:0 0 6px;">Welcome, ${escapeHtml(guestName)}!</p>
               <p style="font-size:15px;line-height:1.5;color:#3a2a1e;margin:0 0 20px;">
                 You&rsquo;re all checked in and ready to relax at D&rsquo;Lux Homes. Need anything at all during your stay? Just reach out &mdash; we&rsquo;re happy to help.
               </p>
@@ -164,8 +166,8 @@ export function renderCheckinEmailHtml(bookingData: CheckinEmailData): string {
                   <td style="padding:18px 20px 12px;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:13px;">
                       <tr>
-                        <td align="left" style="color:#9c8974;">${bookingData.bookingId}</td>
-                        <td align="right" style="font-weight:600;color:#2b1b12;">${bookingData.roomName}</td>
+                        <td align="left" style="color:#9c8974;">${escapeHtml(bookingData.bookingId)}</td>
+                        <td align="right" style="font-weight:600;color:#2b1b12;">${escapeHtml(bookingData.roomName)}</td>
                       </tr>
                     </table>
                   </td>
@@ -176,19 +178,19 @@ export function renderCheckinEmailHtml(bookingData: CheckinEmailData): string {
                       <tr>
                         <td width="50%" valign="top">
                           <div style="font-size:11px;color:#9c8974;">Checked in</div>
-                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${bookingData.checkInDate} &middot; ${bookingData.checkInTime}</div>
+                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${escapeHtml(bookingData.checkInDate)} &middot; ${escapeHtml(bookingData.checkInTime)}</div>
                         </td>
                         <td width="1" style="background:#e9dcc8;font-size:0;line-height:0;">&nbsp;</td>
                         <td width="50%" valign="top" style="padding-left:14px;">
                           <div style="font-size:11px;color:#9c8974;">Check-out by</div>
-                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${bookingData.checkOutDate} &middot; ${bookingData.checkOutTime}</div>
+                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${escapeHtml(bookingData.checkOutDate)} &middot; ${escapeHtml(bookingData.checkOutTime)}</div>
                         </td>
                       </tr>
                     </table>
                   </td>
                 </tr>
                 <tr>
-                  <td style="padding:12px 20px 18px;border-top:1px solid #e9dcc8;font-size:13px;color:#5c4a3c;">${bookingData.guests}</td>
+                  <td style="padding:12px 20px 18px;border-top:1px solid #e9dcc8;font-size:13px;color:#5c4a3c;">${escapeHtml(bookingData.guests)}</td>
                 </tr>
               </table>
 
@@ -273,6 +275,11 @@ export function renderCheckinEmailHtml(bookingData: CheckinEmailData): string {
 }
 
 export async function POST(request: NextRequest) {
+  // Internal only: called by our own server code, never a browser. Open, this
+  // route mailed any address from the business Gmail (see internalCall.ts).
+  const denied = requireInternalCall(request);
+  if (denied) return denied;
+
   try {
     const bookingData: CheckinEmailData = await request.json();
 

@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import { generateReceiptPDF } from '@/backend/utils/pdfGenerators';
+import { requireInternalCall } from "@/backend/utils/internalCall";
+import { escapeHtml } from "@/backend/utils/escapeHtml";
 
 export async function POST(request: NextRequest) {
+  // Internal only: called by our own server code, never a browser. Open, this
+  // route mailed any address from the business Gmail (see internalCall.ts).
+  const denied = requireInternalCall(request);
+  if (denied) return denied;
+
   try {
     const bookingData = await request.json();
 
@@ -103,7 +110,7 @@ export async function POST(request: NextRequest) {
 
             <!-- Body -->
             <div style="padding:28px 32px 4px;">
-              <p style="font-size:16px;font-weight:600;color:#2b1b12;margin:0 0 6px;">Thank you, ${guestName}!</p>
+              <p style="font-size:16px;font-weight:600;color:#2b1b12;margin:0 0 6px;">Thank you, ${escapeHtml(guestName)}!</p>
               <p style="font-size:15px;line-height:1.5;color:#3a2a1e;margin:0 0 20px;">
                 You&rsquo;re all checked out. We hope you had a great stay at D&rsquo;Lux Homes and would love to have you back again.
               </p>
@@ -114,8 +121,8 @@ export async function POST(request: NextRequest) {
                   <td style="padding:18px 20px 12px;">
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-size:13px;">
                       <tr>
-                        <td align="left" style="color:#9c8974;">${bookingData.bookingId}</td>
-                        <td align="right" style="font-weight:600;color:#2b1b12;">${bookingData.roomName}</td>
+                        <td align="left" style="color:#9c8974;">${escapeHtml(bookingData.bookingId)}</td>
+                        <td align="right" style="font-weight:600;color:#2b1b12;">${escapeHtml(bookingData.roomName)}</td>
                       </tr>
                     </table>
                   </td>
@@ -126,12 +133,12 @@ export async function POST(request: NextRequest) {
                       <tr>
                         <td width="50%" valign="top">
                           <div style="font-size:11px;color:#9c8974;">Checked in</div>
-                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${bookingData.checkInDate}</div>
+                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${escapeHtml(bookingData.checkInDate)}</div>
                         </td>
                         <td width="1" style="background:#e9dcc8;font-size:0;line-height:0;">&nbsp;</td>
                         <td width="50%" valign="top" style="padding-left:14px;">
                           <div style="font-size:11px;color:#9c8974;">Checked out</div>
-                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${bookingData.checkOutDate}</div>
+                          <div style="font-size:14px;font-weight:600;color:#2b1b12;">${escapeHtml(bookingData.checkOutDate)}</div>
                         </td>
                       </tr>
                     </table>

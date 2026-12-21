@@ -2,12 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
 import { upload_image_from_form } from '@/backend/utils/fileUpload';
 import { createNotificationsForRoles } from '@/backend/utils/notificationHelper';
+import { requireEmployee } from '@/backend/utils/requireAdmin';
 
-// Database connection
-
+// Staff only (Owner/CSR/Cleaner — the Owner portal and both cleaner portals
+// file reports here). It used to accept anonymous reports under any user_id,
+// with image uploads and a notification to every Owner/CSR; the reporter is
+// now always the signed-in staff member, whatever the form says.
 export async function POST(request: NextRequest) {
   console.log('🚀 Report submission API called');
-  
+
+  const guard = await requireEmployee();
+  if (!guard.ok) return guard.response;
+  const sessionUserId = (guard.session.user as { id?: string }).id;
+  if (!sessionUserId) {
+    return NextResponse.json({ success: false, message: 'Session has no user id — please sign in again' }, { status: 401 });
+  }
+
   try {
     const formData = await request.formData();
     console.log('📝 Form data received:', formData);
@@ -18,7 +28,7 @@ export async function POST(request: NextRequest) {
     const priority_level = formData.get('priority_level') as string;
     const specific_location = formData.get('specific_location') as string;
     const issue_description = formData.get('issue_description') as string;
-    const user_id = formData.get('user_id') as string;
+    const user_id = String(sessionUserId); // never the form's user_id
     // Optional — set when the report is filed from a specific cleaning
     // assignment (My Assignments -> Report Issue), so admin can see it on
     // that task instead of only on the haven in general.
@@ -146,7 +156,6 @@ export async function POST(request: NextRequest) {
         { 
           success: false, 
           message: error instanceof Error ? error.message : 'Internal server error',
-          details: error instanceof Error ? error.stack : 'No stack trace available'
         },
         { status: 500 }
       );
@@ -160,7 +169,6 @@ export async function POST(request: NextRequest) {
     { 
       success: false, 
       message: error instanceof Error ? error.message : 'Internal server error',
-      details: error instanceof Error ? error.stack : 'No stack trace available'
     },
     { status: 500 }
   );

@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
+import { requireInternalCall } from "@/backend/utils/internalCall";
+import { escapeHtml } from "@/backend/utils/escapeHtml";
 
 export async function POST(request: NextRequest) {
+  // Internal only: called by our own server code, never a browser. Open, this
+  // route mailed any address from the business Gmail (see internalCall.ts).
+  const denied = requireInternalCall(request);
+  if (denied) return denied;
+
   try {
     const bookingData = await request.json();
 
@@ -60,7 +67,7 @@ export async function POST(request: NextRequest) {
           </div>
 
           <div class="content">
-            <div class="greeting">Hello ${guestName},</div>
+            <div class="greeting">Hello ${escapeHtml(guestName)},</div>
             <p class="intro-text">
               Your booking request with <span class="highlight">D&rsquo;Lux Homes</span> has been reviewed and was not
               approved at this time.
@@ -68,15 +75,15 @@ export async function POST(request: NextRequest) {
 
             <div class="alert-box">
               <div class="alert-title">Rejection Reason</div>
-              <p>${bookingData.rejectionReason || "(No reason provided)"}</p>
+              <p>${escapeHtml(bookingData.rejectionReason || "(No reason provided)")}</p>
             </div>
 
             <div class="section-title">Booking Details</div>
             <div class="info-card">
-              <div class="info-row"><span class="info-label">Booking ID</span><span class="info-value">${bookingData.bookingId || ""}</span></div>
-              <div class="info-row"><span class="info-label">Haven</span><span class="info-value">${bookingData.roomName || ""}</span></div>
-              <div class="info-row"><span class="info-label">Check-in</span><span class="info-value">${bookingData.checkInDate || ""} ${bookingData.checkInTime || ""}</span></div>
-              <div class="info-row"><span class="info-label">Check-out</span><span class="info-value">${bookingData.checkOutDate || ""} ${bookingData.checkOutTime || ""}</span></div>
+              <div class="info-row"><span class="info-label">Booking ID</span><span class="info-value">${escapeHtml(bookingData.bookingId || "")}</span></div>
+              <div class="info-row"><span class="info-label">Haven</span><span class="info-value">${escapeHtml(bookingData.roomName || "")}</span></div>
+              <div class="info-row"><span class="info-label">Check-in</span><span class="info-value">${escapeHtml(bookingData.checkInDate || "")} ${escapeHtml(bookingData.checkInTime || "")}</span></div>
+              <div class="info-row"><span class="info-label">Check-out</span><span class="info-value">${escapeHtml(bookingData.checkOutDate || "")} ${escapeHtml(bookingData.checkOutTime || "")}</span></div>
             </div>
 
             <p class="intro-text" style="margin-top:26px;margin-bottom:0;">

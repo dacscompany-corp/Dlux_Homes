@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getBookingById, updateBookingDetails, updateBookingStatus, deleteBooking } from "@/backend/controller/bookingController";
+import { getBookingById, updateBookingDetails, updateBookingStatus, deleteBooking, submitPaymentProof } from "@/backend/controller/bookingController";
 import { requireAdmin, requireBookingAccess } from "@/backend/utils/requireAdmin";
 import { updateCleaningTask } from "@/backend/controller/cleanersController";
 import pool from "@/backend/config/db";
@@ -35,7 +35,9 @@ export async function PUT(request: NextRequest, { params }: RouteContext): Promi
   if (isPaymentSubmission) {
     const guard = await requireBookingAccess(id);
     if (!guard.ok) return guard.response;
-    return updateBookingDetails(request);
+    // Only the method and proof, and only on the booking in the URL — the one
+    // access was just checked for (never an id from the body).
+    return submitPaymentProof(id, request);
   }
 
   // All other detail edits and every status change require admin (Owner/CSR).

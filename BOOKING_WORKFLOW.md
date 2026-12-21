@@ -1,187 +1,78 @@
-# Staycation Haven PH — Room Viewing & Booking Workflow
+# D'Lux Homes — Guest Booking Workflow
 
----
-
-## Overview
-
-```
-Home (/) → Rooms Listing (/rooms) → Room Details (/rooms/[id]) → Checkout (/checkout) → Booking Confirmed → My Bookings (/my-bookings)
-```
-
----
-
-## Step 1 — Home / Entry Point
-
-**Route:** `/`
-
-- App redirects automatically to `/rooms`.
-- Database connection is tested on load.
-
----
-
-## Step 2 — Browse Rooms (Rooms Listing)
-
-**Route:** `/rooms`
-
-**What the user sees:**
-- Sticky search bar (filter by dates, guests, stay type)
-- List of all available Havens fetched from `GET /api/haven`
-- Stats: total havens count, average rating (4.8), 24/7 support badge
-
-**User actions:**
-- Search / filter rooms using the search bar
-- Click on a Haven card → navigates to `/rooms/[id]`
-- Add a room to Wishlist (requires login)
-
----
-
-## Step 3 — Room Details
-
-**Route:** `/rooms/[id]`
-
-**Data fetched:**
-- `GET /api/haven/:id` — room details
-- `GET /api/haven` — recommended rooms (up to 5, excluding current)
-
-**What the user sees:**
-- Image gallery / photo tour by category (Living Area, Bedroom, Bathroom, Kitchenette, etc.)
-- YouTube video tour (if available)
-- Room info: name, description, size, bed type, floor/tower/location
-- Capacity and amenities list
-- Stay type rates:
-  | Stay Type | Duration | Check-in / Check-out |
-  |-----------|----------|----------------------|
-  | 6-Hour    | 6 hrs    | Per room config       |
-  | 10-Hour   | 10 hrs   | Per room config       |
-  | 21-Hour   | 21 hrs   | Per room config       |
-- Guest reviews / rating
-- Recommended rooms section
-
-**User actions:**
-- Select a stay type + dates + guests
-- Click **Book Now** → redirects to `/checkout`
-
----
-
-## Step 4 — Dual Booking Access (if not logged in)
-
-**Route:** `/checkout`
-
-An unauthenticated visitor is shown a choice before the checkout form renders — no forced redirect:
-
-- **Sign In & Book** → sends them to `/login?callbackUrl=/checkout?...`, then back to checkout via `callbackUrl` once signed in. The booking is tied to their account (`booking.user_id`).
-- **Continue as Guest** → skips authentication entirely. The checkout form renders immediately and the booking is created with `user_id = NULL` (see `bookingController.ts`). The guest gets a booking reference (`booking_id`, e.g. `DL-BK…`) and the id is remembered in this browser via `localStorage` (`addMyBookingId`, see `src/lib/booking-store.ts`) so `/my-bookings` can list it without an account.
-
-**Route:** `/login` (Sign In & Book path only)
-
-- Login with email & password (credentials)
-- Login with Google OAuth (`/api/google-login`)
-- On success → redirects back to checkout via `callbackUrl`
-
-A guest booking (`user_id IS NULL`) stays viewable at `/my-bookings/confirmed?id=...` and `/api/bookings/[id]` without signing in — access is guarded by knowing the booking id (see `requireBookingAccess` in `src/backend/utils/requireAdmin.ts`). An account-owned booking still requires signing in as its owner (or Owner/CSR).
-
----
-
-## Step 5 — Checkout (Multi-Step Form)
-
-**Route:** `/checkout`
-
-Booking data (room, dates, guests) is persisted in **Redux state** from the previous step.
-
-### Step 5.1 — Guest Information
-- Full name (pre-filled from session if available)
-- Email address
-- Phone number
-- Validation before proceeding
-
-### Step 5.2 — Booking Details
-- Confirm / adjust check-in and check-out dates (DateRangePicker)
-- Confirm / adjust guest count (adults, children, infants)
-- Select stay type (6-hour / 10-hour / 21-hour)
-- Blocked dates are loaded via `GET /api/bookings` for the selected room to prevent double-booking
-
-### Step 5.3 — Add-Ons (Optional)
-| Add-On           | Price      |
-|------------------|------------|
-| Pool Pass        | ₱100 each  |
-| Towels           | ₱50 each   |
-| Bath Robe        | ₱150 each  |
-| Extra Comforter  | ₱100 each  |
-| Guest Kit        | ₱75 each   |
-| Extra Slippers   | ₱30 each   |
-
-- Increment / decrement quantity per item
-- Running total updates in real time
-
-### Step 5.4 — Payment
-- View booking summary (room, dates, stay type, add-ons, total)
-  - Dates inside an active seasonal rate show a "{Season} Rate" block listing each seasonal date and its rate; promo entry is replaced by "Promos don't apply to {Season} dates" unless the season allows promos
-  - The server re-prices the booking on submit; if rates changed since the page loaded it returns 409 `PRICE_CHANGED` and the guest is asked to refresh
-- Upload **Payment Proof** (GCash screenshot or bank transfer)
-- Upload **Valid ID**
-- Review booking policy and house rules
-- Click **Confirm Booking** → `POST /api/bookings`
-
-**On success:**
-- Booking ID generated (`BK{timestamp}`)
-- Confirmation email sent via `POST /api/send-booking-email`
-- Pending status email sent via `POST /api/send-pending-email`
-- Redirects to booking confirmation / My Bookings
-
----
-
-## Step 6 — Admin Review
-
-**Route:** `/admin` (admin users only)
-
-After a booking is submitted with status **Pending**:
-
-| Action     | Status Update  | Email Triggered                          |
-|------------|----------------|------------------------------------------|
-| Approve    | Confirmed       | `POST /api/send-down-payment-approval-email` |
-| Reject     | Rejected        | `POST /api/send-rejection-email`         |
-| Check-in   | Checked In      | `POST /api/send-checkin-email`           |
-| Check-out  | Checked Out     | `POST /api/send-checkout-email`          |
-
----
-
-## Step 7 — My Bookings
-
-**Route:** `/my-bookings`
-
-- Signed-in users see bookings tied to their account (`GET /api/bookings/user/[id]`)
-- Guest bookings made on this device are also listed, via the booking ids stored in `localStorage` (`getMyBookingIds`) — no account required
-- Both sources are merged into one list
-- Booking statuses: `Pending` → `Confirmed` → `Checked In` → `Checked Out` / `Rejected` / `Cancelled`
-
-**User actions:**
-- Click a booking → `/bookings/[id]` (full details)
-- Cancel a booking (if eligible)
-- View payment receipt / download PDF via `POST /api/generate-receipt-pdf`
-
----
-
-## Step 8 — Booking Details
-
-**Route:** `/bookings/[id]`
-
-**Data fetched:** `GET /api/bookings/:id`
-
-**What the user sees:**
-- Full booking summary (room, dates, guests, add-ons, total)
-- Current booking status with timeline
-- Payment proof and valid ID uploads
-- Messaging button (contact support)
-
----
-
-## Booking Status Flow
+> Rewritten 2026-12-21 against the code. The previous version described the
+> multi-property "Staycation Haven PH" app this backend was ported from: a
+> 6-hour stay type, a Pool Pass / Towels / Bath Robe add-ons step and a
+> sign-in-or-guest choice, none of which exist. For more depth (status
+> constraints, availability, admin screens) see
+> [SYSTEM_OVERVIEW.md](SYSTEM_OVERVIEW.md); for prices and terms see
+> [agent_docs/business-rules.md](agent_docs/business-rules.md).
 
 ```
-[Submitted] → Pending
-                ├── Approved → Confirmed → Checked In → Checked Out
-                └── Rejected
-[User Action] → Cancelled (before check-in)
+/  →  /rooms  →  /rooms/[id]  →  /checkout  →  /my-bookings/confirmed?id=…  →  /my-bookings
 ```
 
+---
 
+## 1. Entry and the property page
+
+- **`/`** redirects to `/rooms`.
+- **`/rooms`** shows the one property: gallery, promo offer and reviews.
+- **`/rooms/[id]`** is the booking card, with three guided steps: **date → rate → guests**.
+  - Availability comes from `GET /api/bookings/room/[havenId]`. That public route returns only the check-in/out dates and times of occupying bookings: no IDs, names or statuses. Owner-blocked dates come from `GET /api/admin/blocked-dates?haven_id=…`.
+  - Availability is time-aware. A Daycation and a Nightcation can share a date; stays clash only once cleaning turnover is added.
+  - There are three stay windows: Daycation and Nightcation (`stayType` `10`, a single 10-hour session) and Overnight (`21`).
+
+Booking state between the room page and checkout is kept in `localStorage` (`src/lib/booking-store.ts`).
+
+## 2. Checkout (`/checkout`)
+
+There is no sign-in gate. Signed-out guests check out directly; a signed-in guest's booking is tied to their account. The server takes that account from the session, never from the request.
+
+The stepper (`STEPS` in `src/app/checkout/page.tsx`):
+
+| Step | What the guest does |
+|---|---|
+| **Your details** | Main guest (adult, 18+): name, age, gender, email, 11-digit phone. Add the other guests. A valid ID photo is needed for every guest aged 10+. Senior/PWD toggle with birthday. Accept the Terms. |
+| **Amenities** | Only shown for a **Friday, Saturday or Sunday** check-in date. Swimming Pool and Basketball Court, ₱150 per person who uses them, with the guests chosen individually. This is the only add-on at checkout. |
+| **Payment** | Pick a payment method (`GET /api/payment-methods`). |
+| **Confirm** | Pay the down payment, then enter the payment reference number and upload the receipt. |
+| **Review** | Check everything and submit. |
+
+On submit, `POST /api/bookings`:
+- re-prices the stay with `quoteStay()` and returns 409 `PRICE_CHANGED` if the price shown is now too low;
+- uploads the ID photos and receipt to Cloudinary;
+- creates the booking as **`pending`** with an ID like `DL-BK` + 10 timestamp digits + a 6-digit random suffix;
+- emails the guest the **pending-approval** email and alerts the owner on Messenger.
+
+The guest then lands on `/my-bookings/confirmed?id=…`.
+
+## 3. After submitting
+
+**`/my-bookings/confirmed?id=…`** is the guest's page for one booking.
+- A guest booking (no account yet) opens with just the booking ID, which acts as its access key. An account-owned booking needs that account signed in. See `requireBookingAccess()`.
+- **Payment proof** can be uploaded again here if it didn't go through at checkout (`PUT /api/bookings/[id]` → `submitPaymentProof`). This changes only the payment method and proof.
+- **Date change:** one request per booking (`/api/bookings/[id]/request-date-change`). The rules are in business-rules.md: no cancellations, and one date change if asked for at least 7 days ahead.
+- **Review:** available once the stay is completed (`POST /api/reviews`).
+
+**`/my-bookings`** lists bookings made on this device (IDs in `localStorage`), merged with any tied to the signed-in account.
+
+## 4. Admin side and the emails it sends
+
+Owner/CSR work bookings from `/admin/owners` or `/admin/csr`. Status changes go through `updateBookingStatus`; emails go out through the internal-only `/api/send-*-email` routes.
+
+| Admin action | Stored status | Email to guest |
+|---|---|---|
+| Approve | `approved` | **Confirmation** (`send-booking-email`). If the booking has no account yet, one is created and its sign-in details are included. Cleaning is assigned. |
+| Reject | `rejected` | Rejection with the reason (`send-rejection-email`). |
+| Check in | `checked-in` | None at this point. The house-rules / check-in email is sent from the **Collect** step, when the balance and deposit are taken (`/api/send-checkin-email/for-booking/[id]`). |
+| Check out | `completed` | Thank-you email with a PDF receipt and review link (`send-checkout-email`). |
+
+The guest-facing labels "Awaiting Payment" and "Confirmed" are both derived from `approved` (down payment not yet approved / approved). See SYSTEM_OVERVIEW §4.
+
+Automatic emails from cron routes (an external pinger with `CRON_SECRET`): self check-in instructions before arrival, and a check-out reminder.
+
+```
+pending ──Approve──► approved ──Check in──► checked-in ──Check out──► completed
+   └──Reject──► rejected
+```

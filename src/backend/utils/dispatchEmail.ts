@@ -12,6 +12,8 @@
 // the send failed and hands that back so the API response can carry a real
 // send status instead of silence.
 
+import { internalCallHeaders } from "./internalCall";
+
 export type EmailDispatchResult = {
   /** Human label for the email, e.g. "confirmation" — surfaced to the admin. */
   kind: string;
@@ -35,7 +37,8 @@ export async function dispatchTransactionalEmail(
   try {
     const res = await fetch(url, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      // The send routes refuse callers without the internal key (see internalCall.ts).
+      headers: { "Content-Type": "application/json", ...internalCallHeaders() },
       body: JSON.stringify(payload),
     });
 

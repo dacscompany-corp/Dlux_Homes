@@ -374,6 +374,85 @@ type CheckoutAmenityKey = keyof typeof CHECKOUT_AMENITIES;
 // pricing calendar (which also counts PH holidays).
 const AMENITY_DAYS = new Set([0, 5, 6]); // Sun, Fri, Sat
 
+/**
+ * A guest (re)submitting payment proof for their own booking — the only
+ * guest-facing write on PUT /api/bookings/[id].
+ *
+ * This used to go through updateBookingDetails, a full admin edit: it rewrote
+ * room/dates/guest counts from the (absent) fields, deleted and re-inserted the
+ * guest list and zeroed the payment amounts, so the NOT NULL columns made every
+ * re-upload fail. It also wrote to the id in the BODY while the route had only
+ * checked access to the id in the URL. This touches nothing but the payment
+ * method and proof, on the booking the caller was cleared for (`bookingRef`,
+ * from the URL — friendly booking_id or uuid).
+ */
+export const submitPaymentProof = async (
+  bookingRef: string,
+  req: NextRequest,
+): Promise<NextResponse> => {
+  try {
+    const body = await req.json().catch(() => ({}));
+    const { payment_method, payment_proof } = (body ?? {}) as {
+      payment_method?: unknown;
+      payment_proof?: unknown;
+    };
+
+    if (typeof payment_proof !== "string" || !payment_proof) {
+      return NextResponse.json(
+        { success: false, error: "Please upload your payment screenshot." },
+        { status: 400 },
+      );
+    }
+    const method =
+      typeof payment_method === "string" && payment_method.trim()
+        ? payment_method.trim().slice(0, 50)
+        : null;
+
+    const found = await pool.query<{ id: string }>(
+      `SELECT id::text AS id FROM booking WHERE booking_id = $1 OR id::text = $1 LIMIT 1`,
+      [bookingRef],
+    );
+    const bookingUuid = found.rows[0]?.id;
+    if (!bookingUuid) {
+      return NextResponse.json({ success: false, error: "Booking not found" }, { status: 404 });
+    }
+
+    const proofCheck = validateImageDataUrl(payment_proof);
+    if (!proofCheck.ok) {
+      return NextResponse.json(
+        { success: false, error: `Payment proof must be an image: ${proofCheck.reason}` },
+        { status: 400 },
+      );
+    }
+    const uploadResult = await upload_file(payment_proof, "dlux-homes/payment-proofs");
+
+    const updated = await pool.query(
+      `UPDATE booking_payments
+          SET payment_proof_url = $1,
+              payment_method = COALESCE($2, payment_method)
+        WHERE booking_id = $3
+        RETURNING id`,
+      [uploadResult.url, method, bookingUuid],
+    );
+    if (updated.rows.length === 0) {
+      // Every booking gets its payment row at checkout; a missing one means the
+      // booking is broken, and inventing amounts here would be worse.
+      return NextResponse.json(
+        { success: false, error: "This booking has no payment record. Please contact us." },
+        { status: 409 },
+      );
+    }
+
+    return NextResponse.json({ success: true, message: "Payment proof received" });
+  } catch (error) {
+    console.error("❌ submitPaymentProof failed:", error);
+    return NextResponse.json(
+      { success: false, error: "Could not save your payment proof. Please try again." },
+      { status: 500 },
+    );
+  }
+};
+
 export const updateBookingDetails = async (
   req: NextRequest,
 ): Promise<NextResponse> => {
@@ -767,7 +846,7 @@ export const createBooking = async (
 
   const {
       booking_id,
-      user_id,
+      // user_id is deliberately NOT read from the body — see resolvedUserId.
       room_name,
       check_in_date,
       check_out_date,
@@ -1210,7 +1289,26 @@ export const createBooking = async (
     // (requireBookingAccess treats a NULL-owner booking as reachable by id);
     // confirmation then creates the account and backfills this column, after
     // which the booking is account-owned and viewing it requires signing in.
-    const resolvedUserId: string | null = user_id || null;
+    //
+    // The account comes from the SESSION, never the body. A body user_id let a
+    // caller attach a booking to any account (and its "My Bookings"). Only a
+    // real guest account counts: a staff or partner session carries an id from
+    // another table, and an admin booking through the wizard is booking for
+    // someone else (promoSessionUserId is already null for them).
+    let resolvedUserId: string | null = null;
+    if (promoSessionUserId) {
+      try {
+        const acct = await pool.query<{ user_id: string }>(
+          `SELECT user_id::text AS user_id FROM users WHERE user_id::text = $1 LIMIT 1`,
+          [String(promoSessionUserId)],
+        );
+        resolvedUserId = acct.rows[0]?.user_id ?? null;
+      } catch (err) {
+        // Not attaching is the safe failure: the guest can still open the
+        // booking by its id, and confirmation backfills the account.
+        console.error("⚠️ [BOOKING] Could not resolve session account; booking left unattached:", err);
+      }
+    }
 
     // Step 1: Create main booking record
     const bookingQuery = `
@@ -2514,7 +2612,10 @@ export const updateBookingStatus = async (
       LIMIT 1
     `;
 
-    const bookingDetailsResult = await pool.query(bookingDetailsQuery, [id]);
+    // The UUID the UPDATE matched — NOT `id`, which may be the friendly
+    // DL-BK… booking_id. `b.id = 'DL-BK…'` is a uuid cast error: the status was
+    // already saved, yet the request failed and no email went out.
+    const bookingDetailsResult = await pool.query(bookingDetailsQuery, [result.rows[0].id]);
 
     // Send status for whichever email this status change triggers, returned to
     // the caller below. `null` means this status doesn't send one at all (e.g.
@@ -3210,10 +3311,13 @@ export const getRoomBookings = async (
     // Use TRIM to handle any whitespace issues in room_name
     // Only block dates for bookings with status: pending, approved, confirmed, checked-in
     // Don't block dates for rejected, cancelled, completed bookings
+    //
+    // PUBLIC route, no login: return ONLY what a calendar needs to grey out
+    // taken windows. Never ids, booking_id, status or names — a pending
+    // booking's id works as its access key (requireAdmin's guest-owner path),
+    // so listing ids here let anyone read guests' details or cancel bookings.
     const query = `
       SELECT
-        id,
-        booking_id,
         check_in_date,
         check_out_date,
         -- Times are essential, not decoration: createBooking's availability
@@ -3221,9 +3325,7 @@ export const getRoomBookings = async (
         -- coexist on one date), so a calendar that sees only dates greys out
         -- slots the server would happily accept.
         check_in_time,
-        check_out_time,
-        status,
-        room_name
+        check_out_time
       FROM booking
       -- Match on the haven name, tolerating curly vs straight apostrophes
       -- (bookings created from mock data use a straight ' ).

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
+import { requireOwner } from "@/backend/utils/requireAdmin";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -7,6 +8,9 @@ interface RouteContext {
 
 // PUT /api/haven/addon-categories/:id
 export async function PUT(req: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  // Owner only (the haven wizard). This write used to be open to anyone.
+  const guard = await requireOwner();
+  if (!guard.ok) return guard.response;
   try {
     const { id } = await params;
     const { name, icon, sort_order } = await req.json();
@@ -41,6 +45,9 @@ export async function PUT(req: NextRequest, { params }: RouteContext): Promise<N
 // Deleting the category also cascades to remove FK reference on items
 // (items become uncategorized via ON DELETE SET NULL).
 export async function DELETE(_req: NextRequest, { params }: RouteContext): Promise<NextResponse> {
+  // Owner only (the haven wizard). This write used to be open to anyone.
+  const guard = await requireOwner();
+  if (!guard.ok) return guard.response;
   try {
     const { id } = await params;
     await pool.query(`DELETE FROM haven_addon_categories WHERE id = $1`, [id]);

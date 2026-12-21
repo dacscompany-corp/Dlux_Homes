@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { sendDownPaymentApprovalEmail } from '@/backend/utils/mailer';
+import { requireInternalCall } from "@/backend/utils/internalCall";
 
 export async function POST(request: NextRequest) {
+  // Internal only: called by our own server code, never a browser. Open, this
+  // route mailed any address from the business Gmail (see internalCall.ts).
+  const denied = requireInternalCall(request);
+  if (denied) return denied;
+
   try {
     const {
       email,

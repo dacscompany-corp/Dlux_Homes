@@ -4,9 +4,13 @@ Structure, features, modules and workflows for the whole app, in one place.
 
 > **Verified against the codebase and the live database on 2026-08-15.** Where a
 > claim came from the database rather than the source (table lists, row counts,
-> status constraints), it is marked. Two older docs — `BOOKING_WORKFLOW.md` and
-> `ADMIN_WORKFLOW.md` — predate most of this and describe products that no
-> longer exist; prefer this file where they disagree.
+> status constraints), it is marked. `ADMIN_WORKFLOW.md` predates most of this
+> and describes products that no longer exist; prefer this file where they
+> disagree. (`BOOKING_WORKFLOW.md` was rewritten to match the code on 2026-12-21.)
+>
+> **Updated 2026-12-21 from the code** (not a fresh DB check): §8 cron routes and
+> §9, which still listed the cleaning workflow, reviews, issue reports and
+> add-ons as unused after they went live in September–November 2026.
 
 ---
 
@@ -89,9 +93,12 @@ payment method. Submitting `POST /api/bookings` uploads every photo to
 Cloudinary, writes the booking, and emails the guest and owner. Booking IDs are
 `DL-BK` + the last 10 digits of a timestamp (`generateBookingId()`).
 
-**`/my-bookings/confirmed?id=`** — the confirmation page. This is also where
-the guest uploads **payment proof** after approval (`submitPayment` → `PUT
-/api/bookings/[id]`) and can leave a review.
+**`/my-bookings/confirmed?id=`** — the confirmation page. The down payment
+and its proof are taken at checkout (Confirm step); this page lets the guest
+**upload the proof again** if that didn't go through (`submitPayment` → `PUT
+/api/bookings/[id]` → `submitPaymentProof`, which touches only the payment
+method and proof). It's also where they request a date change and leave a
+review. Step-by-step: [BOOKING_WORKFLOW.md](BOOKING_WORKFLOW.md).
 
 **`/my-bookings`** — bookings for this device (`localStorage`) merged with any
 tied to the signed-in account.
@@ -256,7 +263,9 @@ Unit-specific values (wifi, floor, mailbox, Netflix PIN) come from `DLUX_*`
 env vars so they never sit in source.
 
 **Cron routes** — `/api/cron/send-self-checkin-emails`,
-`send-checkout-reminders`, `sync-icals`. There is **no `vercel.json`**: on the
+`send-checkout-reminders`, `sync-icals`, `assign-cleaning` (catch-up cleaner
+assignment + cleaner reminders + cleaning-calendar reconcile) and
+`send-messenger-followups`. There is **no `vercel.json`**: on the
 Hobby plan the cron declarations were removed, so these need an external
 pinger hitting them on a schedule with `CRON_SECRET`.
 
@@ -264,32 +273,43 @@ pinger hitting them on a schedule with `CRON_SECRET`.
 
 ## 9. Dormant scaffolding
 
-Ported from the multi-property project, wired up but **unused by D'Lux**. Every
-one of these tables is empty:
+Ported from the multi-property project, wired up but **unused by D'Lux**. These
+tables were all empty on 2026-08-15:
 
 ```
 partners_account · partners_information · partners_property_information
 partner_documents · partner_payouts · partner_payout_items
 partner_payout_attachments · partner_messages · partner_message_threads
 partner_notifications · partner_bookings_view · platform_documents
-haven_amenity_verifications · haven_ical_feeds · haven_addon_categories
-haven_rentable_items · cleaning_tasks · cleaning_checklists
-cleaning_checklist_photos · inventory · messages · conversations
-reviews · wishlist · otp_verification · deposits · booking_add_ons
-audit_logs · staff_activity_logs · report_issue · photo_tour_images
+haven_amenity_verifications · haven_ical_feeds · inventory · messages
+conversations · wishlist · deposits · audit_logs · staff_activity_logs
+photo_tour_images
 ```
+
+**No longer dormant** — these were on the list above in August and have since
+gone live (per the code, 2026-12-21):
+
+| Tables | Live as |
+|---|---|
+| `cleaning_tasks`, `cleaning_checklists`, `cleaning_checklist_photos` (with `booking_cleaning`) | The cleaning workflow, live September–November 2026. A cleaner is assigned fairly when a booking is confirmed, then works through checklist → photos → Owner/CSR inspection → Ready. Server-enforced sequence and per-cleaner access in `cleanersController.ts`, `cleaningChecklistController.ts` and `requireCleaningTaskAccess()` / `requireChecklistAccess()` in `backend/utils/requireAdmin.ts`. `/api/cron/assign-cleaning` is the catch-up. |
+| `report_issue`, `report_issue_image` | Issue reports filed from the Owner portal and both cleaner portals (`/api/report/submit`, signed-in staff only). |
+| `reviews` | Guest reviews from the confirmation page after a completed stay (`/api/reviews`). |
+| `haven_addon_categories`, `haven_rentable_items` | The add-on catalogue the Owner edits in the haven wizard. It's shown in the confirmation email's pamphlet. |
+| `booking_add_ons` | Checkout amenities (Swimming Pool / Basketball Court, ₱150 per person, Fri–Sun check-ins), plus whatever the admin New Booking wizard adds. |
+| `otp_verification` | Staff account-lock codes after 3 failed logins (`auth.ts`, `/api/admin/verify-otp`). |
 
 Their routes (`/api/partners/**`, `/api/admin/partner-*`, `/api/inventory`,
 `/api/wishlist`, …) and RTK Query slices still exist. Treat anything named
 `partner*`, `payout*`, `amenity-verification*` or `ical*` as inherited until
 proven otherwise.
 
-Two consequences worth remembering:
+One consequence worth remembering:
 
-- **`booking_add_ons` is empty and there is no add-ons step.** The old
-  `BOOKING_WORKFLOW.md` documents a Pool Pass / Towels / Bath Robe step; no
-  such UI exists anywhere in `src/`.
-- **`reviews` is empty** even though the confirmation page can submit one.
+- **There is no add-ons step at checkout.** Guests can add only the two
+  amenities, inside the checkout form. The Pool Pass / Towels / Bath Robe
+  add-on step that older docs describe doesn't exist; `ADD_ON_PRICES` in
+  `bookingController.ts` is a leftover, read only when add-ons arrive in the
+  old `{ key: quantity }` shape.
 
 ---
 
@@ -317,4 +337,5 @@ Two consequences worth remembering:
 | [agent_docs/backend-notes.md](agent_docs/backend-notes.md) | Ported backend, Haven naming, booking status logic |
 | [agent_docs/image-uploads.md](agent_docs/image-uploads.md) | Photo/file upload path |
 | [agent_docs/deployment.md](agent_docs/deployment.md) | Vercel and env specifics |
-| `BOOKING_WORKFLOW.md`, `ADMIN_WORKFLOW.md` | **Stale** (last updated 2026-03-28) — see the note at the top |
+| `BOOKING_WORKFLOW.md` | Guest booking flow, step by step. Rewritten against the code 2026-12-21 |
+| `ADMIN_WORKFLOW.md` | **Stale** (last updated 2026-03-28) — see the note at the top |

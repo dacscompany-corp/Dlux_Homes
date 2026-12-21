@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import nodemailer from "nodemailer";
+import { requireInternalCall } from "@/backend/utils/internalCall";
 
 // The guest's notice on a date-change decision, from the approve/reject
 // branches of /api/admin/bookings/[id]/date-change.
@@ -80,6 +81,11 @@ const STYLES = `
 `;
 
 export async function POST(request: NextRequest) {
+  // Internal only: called by our own server code, never a browser. Open, this
+  // route mailed any address from the business Gmail (see internalCall.ts).
+  const denied = requireInternalCall(request);
+  if (denied) return denied;
+
   try {
     const d = await request.json();
 

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import pool from "../config/db";
 import { upload_file } from "../utils/cloudinary";
 import { validateImageDataUrl } from "../utils/imageGuard";
+import { internalCallHeaders } from "../utils/internalCall";
 import { onBookingStatusChanged } from "./cleanersController";
 
 /**
@@ -838,7 +839,7 @@ export const updateBookingPayment = async (
               `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/api/send-booking-email`,
               {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...internalCallHeaders() },
                 body: JSON.stringify(emailData),
               },
             );

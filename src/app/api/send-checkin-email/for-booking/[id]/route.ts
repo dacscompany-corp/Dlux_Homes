@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import pool from "@/backend/config/db";
 import { requireEmployee } from "@/backend/utils/requireAdmin";
+import { internalCallHeaders } from "@/backend/utils/internalCall";
 
 // Send the house-rules / check-in email for one booking, on demand.
 //
@@ -53,7 +54,7 @@ export async function POST(
       `${process.env.NEXTAUTH_URL || "http://localhost:3000"}/api/send-checkin-email`,
       {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...internalCallHeaders() },
         body: JSON.stringify({
           firstName: b.first_name,
           lastName: b.last_name,

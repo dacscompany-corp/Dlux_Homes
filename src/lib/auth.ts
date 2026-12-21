@@ -66,7 +66,11 @@ export const authOptions: NextAuthOptions = {
         email: { label: "Email", type: "email" },
         password: { label: "Password", type: "password" },
         turnstileToken: { label: "Turnstile Token", type: "text", optional: true },
-        isOtpLogin: { label: "OTP Login", type: "text", optional: true },
+        // There is deliberately NO "OTP login" / password-skip flag here. One
+        // existed (isOtpLogin) and any caller could set it to sign in as any
+        // staff member with just their email. Unlocking a locked account goes
+        // through /api/admin/verify-otp, which resets the lock; the person then
+        // signs in normally with their password.
       },
       async authorize(credentials, req) {
         try {
@@ -77,9 +81,8 @@ export const authOptions: NextAuthOptions = {
             throw new Error("Email is required");
           }
 
-          // 🔐 Only require password if NOT OTP login
-          if (!credentials?.isOtpLogin && !credentials?.password) {
-            console.log("❌ Missing password for normal login");
+          if (!credentials?.password) {
+            console.log("❌ Missing password");
             throw new Error("Password is required");
           }
 
@@ -103,7 +106,7 @@ export const authOptions: NextAuthOptions = {
             console.log("✅ Employee found:", user.email, "- Role:", user.role, "- Current attempts:", user.login_attempts || 0);
 
             // Deactivated from Team → Staff Management. Checked before the
-            // password so it applies to the OTP auto-login path too.
+            // password.
             if (user.status === "inactive") {
               throw new Error("This staff account has been deactivated. Contact the Owner if you think this is a mistake.");
             }
@@ -118,33 +121,21 @@ export const authOptions: NextAuthOptions = {
 
 
             // For employees, require turnstile token verification
-            // 🔐 Require Turnstile ONLY if this is NOT an OTP-based auto login
-            if (TURNSTILE_ENABLED && !credentials?.turnstileToken && !credentials?.isOtpLogin) {
+            if (TURNSTILE_ENABLED && !credentials?.turnstileToken) {
               console.log("❌ Missing turnstile token for employee");
               throw new Error("Email, password, and security verification are required");
             }
 
-            // Verify Turnstile token for employees
-            if (!credentials?.isOtpLogin) {
-              const isValidTurnstile = await verifyTurnstileToken(credentials.turnstileToken || "");
-              if (!isValidTurnstile) {
-                console.log("❌ Invalid Turnstile token");
-                throw new Error("Security verification failed. Please try again.");
-              }
-              console.log("✅ Turnstile verification passed for employee");
+            const isValidTurnstile = await verifyTurnstileToken(credentials.turnstileToken || "");
+            if (!isValidTurnstile) {
+              console.log("❌ Invalid Turnstile token");
+              throw new Error("Security verification failed. Please try again.");
             }
-
             console.log("✅ Turnstile verification passed for employee");
 
-            // Verify password
-            // Skip password check if OTP login
-            let isValid = false;
-            if (credentials?.isOtpLogin) {
-              isValid = true; // OTP login bypasses password
-            } else {
-              console.log("🔒 Verifying password...");
-              isValid = await bcrypt.compare(credentials.password || '', user.password);
-            }
+            // Verify password — always. There is no password-free path.
+            console.log("🔒 Verifying password...");
+            const isValid = await bcrypt.compare(credentials.password, user.password);
 
             if (!isValid) {
               console.log("❌ Invalid password for employee:", user.email);
@@ -319,7 +310,7 @@ export const authOptions: NextAuthOptions = {
             }
 
             // Verify Turnstile for partners too (same security as employees)
-            if (TURNSTILE_ENABLED && !credentials?.isOtpLogin) {
+            if (TURNSTILE_ENABLED) {
               if (!credentials?.turnstileToken) {
                 throw new Error("Email, password, and security verification are required");
               }

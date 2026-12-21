@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
+import { requireBookingAccess } from '@/backend/utils/requireAdmin';
+
+// Who may post: whoever may open the booking (requireBookingAccess — the same
+// check as the booking page that shows this form). What the server decides,
+// never the request: is_verified (it used to be taken from the body, so anyone
+// could post "verified" reviews) and user_id (taken from the booking itself).
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
@@ -10,10 +16,6 @@ export async function POST(request: NextRequest) {
     type ReviewRequest = {
       booking_id: string;
       haven_id: string;
-      user_id?: string | null;
-      guest_first_name?: string | null;
-      guest_last_name?: string | null;
-      guest_email?: string | null;
       comment?: string | null;
       cleanliness_rating?: number | null;
       communication_rating?: number | null;
@@ -22,16 +24,11 @@ export async function POST(request: NextRequest) {
       location_rating?: number | null;
       value_rating?: number | null;
       is_public?: boolean;
-      is_verified?: boolean;
     };
 
     const {
       booking_id,
       haven_id,
-      user_id,
-      guest_first_name,
-      guest_last_name,
-      guest_email,
       comment,
       cleanliness_rating,
       communication_rating,
@@ -40,7 +37,6 @@ export async function POST(request: NextRequest) {
       location_rating,
       value_rating,
       is_public,
-      is_verified
     } = body as ReviewRequest;
 
     if (!booking_id || !haven_id) {
@@ -50,6 +46,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const access = await requireBookingAccess(String(booking_id));
+    if (!access.ok) return access.response;
+
     // Fetch guest information from booking table using booking_id and ensure booking completed
     let guestInfo;
     try {
@@ -57,6 +56,7 @@ export async function POST(request: NextRequest) {
       const guestQuery = `
       SELECT
         b.id AS booking_db_id,
+        b.user_id,
         b.status,
         bg.first_name AS first_name,
         bg.last_name AS last_name,
@@ -158,7 +158,7 @@ export async function POST(request: NextRequest) {
     const values = [
       booking_id,
       haven_id,
-      user_id || null,
+      guestInfo.user_id ?? null,
       guestInfo.first_name,
       guestInfo.last_name,
       guestInfo.email,
@@ -170,7 +170,7 @@ export async function POST(request: NextRequest) {
       location_rating || null,
       value_rating || null,
       is_public !== undefined ? is_public : true,
-      is_verified !== undefined ? is_verified : false
+      false // is_verified: never from the request
     ];
 
     console.log('Inserting review with values:', values);
