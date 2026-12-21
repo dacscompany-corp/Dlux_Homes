@@ -1,9 +1,14 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import pool from '@/backend/config/db';
+import { requireAdmin } from '@/backend/utils/requireAdmin';
 
 export const runtime = 'nodejs';
 
-export async function GET(request: NextRequest): Promise<NextResponse> {
+// Owner/CSR only, like /api/inventory. Internal usage stats were public.
+export async function GET(): Promise<NextResponse> {
+  const guard = await requireAdmin();
+  if (!guard.ok) return guard.response;
+
   const client = await pool.connect();
 
   try {
@@ -102,7 +107,6 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       {
         success: false,
         error: 'Failed to fetch inventory usage',
-        details: error instanceof Error ? error.message : 'Unknown error'
       },
       { status: 500 }
     );

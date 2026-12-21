@@ -33,7 +33,11 @@ import { recordMessengerInquiry } from "@/backend/controller/guestInquiryControl
 //   MESSENGER_VERIFY_TOKEN  — any secret string; must match the value you enter
 //                             in the Meta App → Messenger → Webhooks setup.
 //   MESSENGER_PAGE_TOKEN    — the Page Access Token from the Meta app.
-//   FB_APP_SECRET           — (optional) the app secret; enables signature checks.
+//   FB_APP_SECRET           — the app secret; every POST must carry Meta's
+//                             signature made with it. REQUIRED in production:
+//                             without it the route refuses all events rather
+//                             than trusting unsigned ones. Optional only in
+//                             local development, for testing.
 
 const VERIFY_TOKEN = process.env.MESSENGER_VERIFY_TOKEN || "";
 const PAGE_TOKEN = process.env.MESSENGER_PAGE_TOKEN || "";
@@ -56,7 +60,13 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const raw = await req.text();
 
-  // Verify the payload signature when an app secret is configured.
+  // Verify Meta's payload signature. Unsigned events used to be accepted
+  // whenever FB_APP_SECRET was missing, so a missing env var silently let
+  // anyone post fake messages into the bot. Production now fails closed.
+  if (!APP_SECRET && process.env.NODE_ENV === "production") {
+    console.error("[messenger] FB_APP_SECRET is not set — refusing webhook events (cannot verify Meta's signature).");
+    return new NextResponse("Webhook not configured", { status: 503 });
+  }
   if (APP_SECRET) {
     const sig = req.headers.get("x-hub-signature-256") || "";
     const expected = "sha256=" + crypto.createHmac("sha256", APP_SECRET).update(raw).digest("hex");

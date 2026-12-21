@@ -23,9 +23,6 @@
 //     to price weekend/holiday stays — PUT/POST/DELETE remain admin-only)
 //
 // Routes with a CONDITIONAL public branch (read the route file for the carve-out):
-//   - /api/admin/employees GET with ?role=CSR → minimal public projection
-//     for Components/MessageButton.tsx (chat widget on the public marketplace).
-//     All other GET shapes + POST are admin-only.
 //   - /api/admin/blocked-dates GET with ?haven_id=<uuid> → minimal projection
 //     (id, from_date, to_date, status) for Components/HeroSection/DateRangePicker
 //     (guest checkout). No haven_id → admin-only management view.

@@ -49,7 +49,7 @@ src/
     admin/                owner/CSR/cleaner UI, booking wizard, promo modal
     brand/                DluxMark, DluxLoader, palette
     guest/ shared/ ui/    guest-facing + shadcn primitives
-  hooks/                  useDebouncedValue, useInactivityLogout, useRoomDiscounts
+  hooks/                  useDebouncedValue, useInactivityLogout
   lib/                    business rules and helpers (see §6)
   redux/                  store, bookingSlice, 26 RTK Query API slices
 agent_docs/               backend notes, business rules, deployment, uploads

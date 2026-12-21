@@ -417,6 +417,23 @@ export const submitPaymentProof = async (
       return NextResponse.json({ success: false, error: "Booking not found" }, { status: 404 });
     }
 
+    // Once staff have verified the payment (approved / approved_down_payment /
+    // approved_full_payment — the same startsWith("approved") test the guest
+    // page uses) or refunded it, the proof is part of the record: a guest
+    // swapping the screenshot afterwards would leave staff looking at a
+    // receipt they never checked. Pending or rejected proofs can be replaced.
+    const PROOF_LOCKED_SQL = `(COALESCE(payment_status, '') LIKE 'approved%' OR payment_status = 'refunded')`;
+    const locked = await pool.query(
+      `SELECT 1 FROM booking_payments WHERE booking_id = $1 AND ${PROOF_LOCKED_SQL} LIMIT 1`,
+      [bookingUuid],
+    );
+    if (locked.rows.length > 0) {
+      return NextResponse.json(
+        { success: false, error: "Your payment has already been verified, so the proof can't be changed. Please contact us if something is wrong." },
+        { status: 409 },
+      );
+    }
+
     const proofCheck = validateImageDataUrl(payment_proof);
     if (!proofCheck.ok) {
       return NextResponse.json(
@@ -431,10 +448,19 @@ export const submitPaymentProof = async (
           SET payment_proof_url = $1,
               payment_method = COALESCE($2, payment_method)
         WHERE booking_id = $3
+          -- Re-checked here: staff may have verified it during the upload.
+          AND NOT ${PROOF_LOCKED_SQL}
         RETURNING id`,
       [uploadResult.url, method, bookingUuid],
     );
     if (updated.rows.length === 0) {
+      const exists = await pool.query(`SELECT 1 FROM booking_payments WHERE booking_id = $1 LIMIT 1`, [bookingUuid]);
+      if (exists.rows.length > 0) {
+        return NextResponse.json(
+          { success: false, error: "Your payment has already been verified, so the proof can't be changed. Please contact us if something is wrong." },
+          { status: 409 },
+        );
+      }
       // Every booking gets its payment row at checkout; a missing one means the
       // booking is broken, and inventing amounts here would be worse.
       return NextResponse.json(
